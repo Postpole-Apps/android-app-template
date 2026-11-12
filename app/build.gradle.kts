@@ -26,6 +26,8 @@ android {
 
     buildTypes {
         release {
+            // Native symbols for Crashlytics / Play Console (no-op when the app has no native code).
+            ndk.debugSymbolLevel = "FULL"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -54,6 +56,22 @@ kotlin {
     jvmToolchain(21)
 }
 
+// Firebase plugins are applied only when this app has its own google-services.json, so the bare
+// template (and CI) builds without it. Analytics falls back to a no-op in that case.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
+    // Upload the R8 mapping file (and native symbols) for release builds.
+    android.buildTypes.named("release") {
+        (this as ExtensionAware).extensions.configure<com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension>(
+            "firebaseCrashlytics",
+        ) {
+            mappingFileUploadEnabled = true
+            nativeSymbolUploadEnabled = true
+        }
+    }
+}
+
 room {
     schemaDirectory("$projectDir/schemas")
 }
@@ -79,6 +97,11 @@ dependencies {
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.billing.ktx)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.analytics)
+    implementation(libs.firebase.crashlytics)
+    implementation(libs.play.review)
+    implementation(libs.play.app.update)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

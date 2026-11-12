@@ -264,6 +264,58 @@ class BillingRepositoryTest {
         assertEquals(null, repo.price.value)
     }
 
+    private class RecordingAnalytics : com.postpole.template.analytics.Analytics {
+        val events = mutableListOf<Pair<String, Map<String, Any>>>()
+        val nonFatals = mutableListOf<Throwable>()
+        override fun logEvent(name: String, params: Map<String, Any>) { events += name to params }
+        override fun setUserProperty(name: String, value: String?) = Unit
+        override fun logScreenView(screenName: String) = Unit
+        override fun recordNonFatal(throwable: Throwable) { nonFatals += throwable }
+    }
+
+    private fun TestScope.repoWith(analytics: com.postpole.template.analytics.Analytics): BillingRepository {
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler))
+        dataStore = PreferenceDataStoreFactory.create(scope = scope) { File(tmp.root, "a.preferences_pb") }
+        return BillingRepository(
+            gateway, dataStore, scope,
+            maxConnectAttempts = 3, initialBackoffMs = 10,
+            maxAcknowledgeAttempts = 3, acknowledgeBackoffMs = 10,
+            log = {}, analytics = analytics,
+        )
+    }
+
+    @Test fun purchaseFlow_logsPurchaseWithValueAndCurrency() = runTest {
+        val analytics = RecordingAnalytics()
+        val repo = repoWith(analytics)
+        gateway.product = ProductResult.Loaded("₹499", priceMicros = 499_000_000, currencyCode = "INR")
+        repo.start()
+        advanceUntilIdle()
+        gateway.updatesFlow.emit(PurchaseUpdate.Purchases(listOf(purchased)))
+        advanceUntilIdle()
+        val purchase = analytics.events.single { it.first == "purchase" }.second
+        assertEquals(499.0, purchase["value"])
+        assertEquals("INR", purchase["currency"])
+    }
+
+    @Test fun refreshFindingPurchase_logsRestoredNotPurchase() = runTest {
+        val analytics = RecordingAnalytics()
+        val repo = repoWith(analytics)
+        gateway.owned = listOf(purchased.copy(acknowledged = true))
+        repo.start()
+        advanceUntilIdle()
+        assertEquals(listOf("purchase_restored"), analytics.events.map { it.first })
+    }
+
+    @Test fun purchaseError_isRecordedAsNonFatal() = runTest {
+        val analytics = RecordingAnalytics()
+        val repo = repoWith(analytics)
+        repo.start()
+        advanceUntilIdle()
+        gateway.updatesFlow.emit(PurchaseUpdate.Error(6))
+        advanceUntilIdle()
+        assertTrue(analytics.nonFatals.single() is BillingException)
+    }
+
     @Test fun connect_givesUpAfterMaxAttempts() = runTest {
         val repo = repo()
         gateway.connectFailures = 10
