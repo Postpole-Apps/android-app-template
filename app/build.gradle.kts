@@ -20,20 +20,33 @@ val localProps = Properties().apply {
 fun signingValue(name: String): String? =
     (System.getenv(name) ?: localProps.getProperty(name))?.takeIf { it.isNotBlank() }
 
-val signingKeystore: File? = run {
+val signingSecrets = listOf("KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+val keystoreConfigured = signingValue("KEYSTORE_BASE64") != null || signingValue("KEYSTORE_FILE") != null
+val signingAnySet = keystoreConfigured || signingSecrets.any { signingValue(it) != null }
+val signingSecretsSet = signingSecrets.all { signingValue(it) != null }
+
+// Only materialise a keystore when everything else is present. KEYSTORE_BASE64 is decoded to a
+// private (owner-only, 0600) temp file outside the project that is deleted when the JVM exits.
+// In CI prefer KEYSTORE_FILE (see ci-templates/release.yml).
+val signingKeystore: File? = if (!signingSecretsSet) null else run {
     val b64 = signingValue("KEYSTORE_BASE64")
     val path = signingValue("KEYSTORE_FILE")
     when {
-        b64 != null -> layout.buildDirectory.file("signing/release.keystore").get().asFile.also {
-            it.parentFile.mkdirs()
+        b64 != null -> kotlin.io.path.createTempFile("release-", ".keystore").toFile().also {
+            it.deleteOnExit()
             it.writeBytes(Base64.getMimeDecoder().decode(b64))
         }
         path != null -> rootProject.file(path).takeIf { it.exists() }
         else -> null
     }
 }
-val signingComplete = signingKeystore != null &&
-    listOf("KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD").all { signingValue(it) != null }
+val signingComplete = signingKeystore != null
+if (signingAnySet && !signingComplete) {
+    logger.warn(
+        "WARNING: release signing is only partially configured (need KEYSTORE_BASE64 or KEYSTORE_FILE " +
+            "plus KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD); the release build will be UNSIGNED.",
+    )
+}
 
 android {
     namespace = "com.postpole.template"

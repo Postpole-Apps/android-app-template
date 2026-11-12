@@ -1,22 +1,40 @@
 #!/usr/bin/env bash
-# Usage: scripts/new-app.sh <applicationId> "<App Name>"
+# Usage: scripts/new-app.sh [--dry-run|-n] <applicationId> "<App Name>"
 # Renames the template package/namespace/applicationId, moves source dirs, sets app_name,
 # resets versionCode/versionName and prints a setup checklist. Run from a fresh copy of the template.
+# --dry-run prints what would change and writes nothing.
 set -euo pipefail
 
-if [ $# -ne 2 ]; then
-  echo "Usage: $0 <applicationId> \"<App Name>\"" >&2
+DRY=0
+ARGS=()
+for a in "$@"; do
+  case "$a" in
+    --dry-run|-n) DRY=1 ;;
+    *) ARGS+=("$a") ;;
+  esac
+done
+if [ ${#ARGS[@]} -ne 2 ]; then
+  echo "Usage: $0 [--dry-run|-n] <applicationId> \"<App Name>\"" >&2
   exit 1
 fi
 
-NEW_ID="$1"
-APP_NAME="$2"
+NEW_ID="${ARGS[0]}"
+APP_NAME="${ARGS[1]}"
 OLD_ID="com.postpole.template"
 
 if ! [[ "$NEW_ID" =~ ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$ ]]; then
   echo "Invalid applicationId '$NEW_ID' (expected e.g. com.postpole.myapp, lowercase)." >&2
   exit 1
 fi
+# Reject Kotlin/Java keywords as package segments (they would not compile).
+KEYWORDS=" abstract as assert boolean break byte case catch char class const continue default do double else enum extends false final finally float for fun goto if implements import in instanceof int interface is long native new null object package private protected public return short static strictfp super switch synchronized this throw throws transient true try typealias typeof val var void volatile when while "
+IFS='.' read -r -a SEGMENTS <<< "$NEW_ID"
+for seg in "${SEGMENTS[@]}"; do
+  if [[ "$KEYWORDS" == *" $seg "* ]]; then
+    echo "Invalid applicationId '$NEW_ID': '$seg' is a reserved keyword and cannot be a package segment." >&2
+    exit 1
+  fi
+done
 if [[ "$APP_NAME" == *[\&\<\>\"\\\|]* ]]; then
   echo "App name must not contain & < > \" \\ or |." >&2
   exit 1
@@ -37,11 +55,29 @@ fi
 OLD_PATH="${OLD_ID//./\/}"
 NEW_PATH="${NEW_ID//./\/}"
 
+# Android string resource escaping: \' for apostrophes, \@ / \? for a leading @ or ?.
+XML_NAME="${APP_NAME//\'/\\\'}"
+case "$XML_NAME" in
+  @*|\?*) XML_NAME="\\$XML_NAME" ;;
+esac
+# Backslashes must be doubled inside the sed replacement.
+SED_NAME="${XML_NAME//\\/\\\\}"
+
+if [ "$DRY" -eq 1 ]; then
+  echo "[dry-run] nothing will be written."
+else
+  echo "Renaming $OLD_ID -> $NEW_ID ..."
+fi
+
 # 1. Move source directories (main, test, androidTest if present).
 for set in main test androidTest; do
   old_dir="app/src/$set/kotlin/$OLD_PATH"
   [ -d "$old_dir" ] || continue
   new_dir="app/src/$set/kotlin/$NEW_PATH"
+  if [ "$DRY" -eq 1 ]; then
+    echo "[dry-run] move $old_dir -> $new_dir"
+    continue
+  fi
   mkdir -p "$new_dir"
   cp -R "$old_dir"/. "$new_dir"/
   rm -rf "$old_dir"
@@ -52,25 +88,47 @@ for set in main test androidTest; do
   done
 done
 
-# 2. Replace the package id everywhere it appears (sources, gradle, manifest, Room schema dir name).
-grep -rIl --exclude-dir=.git --exclude-dir=build --exclude-dir=.gradle --exclude-dir=scripts \
+# 2. Replace the package id everywhere it appears (sources, gradle, manifest).
+while IFS= read -r f; do
+  if [ "$DRY" -eq 1 ]; then
+    echo "[dry-run] update $OLD_ID in $f"
+  else
+    sed -i.bak "s|$OLD_ID|$NEW_ID|g" "$f" && rm -f "$f.bak"
+  fi
+done < <(grep -rIl --exclude-dir=.git --exclude-dir=build --exclude-dir=.gradle --exclude-dir=scripts \
   --exclude-dir=ci-templates --exclude-dir=docs --exclude=README.md --exclude=CLAUDE.md \
-  -F "$OLD_ID" . | while read -r f; do
-  sed -i "s|$OLD_ID|$NEW_ID|g" "$f"
-done
+  -F "$OLD_ID" . || true)
 
-# Room schema folder is named after the database class' fully qualified name.
-if [ -d "app/schemas/$OLD_ID.AppDatabase" ]; then
-  mv "app/schemas/$OLD_ID.AppDatabase" "app/schemas/$NEW_ID.AppDatabase"
+# Room schema folders are named after the database class' fully qualified name
+# (e.g. app/schemas/com.postpole.template.data.AppDatabase): rename every one.
+if [ -d app/schemas ]; then
+  for d in app/schemas/"$OLD_ID".*; do
+    [ -d "$d" ] || continue
+    target="app/schemas/$NEW_ID.${d#app/schemas/"$OLD_ID".}"
+    if [ "$DRY" -eq 1 ]; then
+      echo "[dry-run] move $d -> $target"
+    else
+      mv "$d" "$target"
+    fi
+  done
 fi
 
 # 3. App name.
-sed -i "s|<string name=\"app_name\">.*</string>|<string name=\"app_name\">${APP_NAME}</string>|" \
-  app/src/main/res/values/strings.xml
+if [ "$DRY" -eq 1 ]; then
+  echo "[dry-run] set app_name to \"$APP_NAME\" in app/src/main/res/values/strings.xml (written as: $XML_NAME)"
+else
+  sed -i.bak "s|<string name=\"app_name\">.*</string>|<string name=\"app_name\">${SED_NAME}</string>|" \
+    app/src/main/res/values/strings.xml && rm -f app/src/main/res/values/strings.xml.bak
+fi
 
 # 4. Reset version.
-sed -i -E 's/^([[:space:]]*versionCode = ).*/\11/; s/^([[:space:]]*versionName = ).*/\1"1.0.0"/' \
-  app/build.gradle.kts
+if [ "$DRY" -eq 1 ]; then
+  echo "[dry-run] set versionCode 1 / versionName \"1.0.0\" in app/build.gradle.kts"
+  echo "[dry-run] done; re-run without --dry-run to apply."
+  exit 0
+fi
+sed -i.bak -E 's/^([[:space:]]*versionCode = ).*/\11/; s/^([[:space:]]*versionName = ).*/\1"1.0.0"/' \
+  app/build.gradle.kts && rm -f app/build.gradle.kts.bak
 
 cat <<EOF
 
@@ -83,7 +141,8 @@ Checklist (see docs/NEW_APP.md):
       (default 'lifetime_full_access', or pass -PproProductId=...)
   [ ] Firebase: create a project, register $NEW_ID, enable GA4 + Crashlytics,
       download google-services.json into app/ (git-ignored)
-  [ ] Repo secrets: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD, PLAY_SERVICE_ACCOUNT_JSON
+  [ ] Repo secrets: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD,
+      PLAY_SERVICE_ACCOUNT_JSON, GOOGLE_SERVICES_JSON (contents of google-services.json)
   [ ] Copy ci-templates/*.yml to .github/workflows/
   [ ] Replace the launcher icon and the Home/Item placeholders
   [ ] ./gradlew assembleDebug testDebugUnitTest lint
