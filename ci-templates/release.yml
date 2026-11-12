@@ -58,19 +58,14 @@ jobs:
       - name: Write google-services.json (GA4 + Crashlytics)
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-          UPLOAD: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_to_internal_track }}
         run: |
           set -euo pipefail
           if [ -z "$GOOGLE_SERVICES_JSON" ]; then
-            if [ "$UPLOAD" = "true" ]; then
-              echo "::error::Secret GOOGLE_SERVICES_JSON is empty; a Play upload must include GA4 + Crashlytics."
-              exit 1
-            fi
-            echo "::warning::GOOGLE_SERVICES_JSON is empty; this AAB has no GA4/Crashlytics. Do not publish it."
-          else
-            umask 077
-            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "::error::Secret GOOGLE_SERVICES_JSON is empty; every release must include GA4 + Crashlytics."
+            exit 1
           fi
+          umask 077
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
 
       - name: Build release AAB
         env:

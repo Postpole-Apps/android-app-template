@@ -1,3 +1,4 @@
+import java.nio.file.Files
 import java.util.Base64
 import java.util.Properties
 
@@ -32,7 +33,7 @@ val signingKeystore: File? = if (!signingSecretsSet) null else run {
     val b64 = signingValue("KEYSTORE_BASE64")
     val path = signingValue("KEYSTORE_FILE")
     when {
-        b64 != null -> kotlin.io.path.createTempFile("release-", ".keystore").toFile().also {
+        b64 != null -> Files.createTempFile("release-", ".keystore").toFile().also {
             it.deleteOnExit()
             it.writeBytes(Base64.getMimeDecoder().decode(b64))
         }
