@@ -6,6 +6,10 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
+import com.postpole.template.analytics.Analytics
+import com.postpole.template.analytics.createAnalytics
+import com.postpole.template.review.ReviewPolicy
+import com.postpole.template.review.ReviewPrompter
 import com.postpole.template.billing.BillingGateway
 import com.postpole.template.billing.BillingRepository
 import com.postpole.template.billing.PlayBillingGateway
@@ -43,11 +47,20 @@ object AppModule {
     fun provideBillingRepository(
         gateway: BillingGateway,
         dataStore: DataStore<Preferences>,
+        analytics: Analytics,
     ): BillingRepository = BillingRepository(
         gateway = gateway,
         dataStore = dataStore,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+        analytics = analytics,
     )
+
+    @Provides
+    @Singleton
+    fun provideAnalytics(@ApplicationContext context: Context): Analytics = createAnalytics(context)
+
+    @Provides
+    fun provideReviewPrompter(policy: ReviewPolicy): ReviewPrompter = policy
 
     @Provides
     @Singleton

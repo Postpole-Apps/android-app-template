@@ -1,6 +1,12 @@
 package com.postpole.template.ui.home
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import com.postpole.template.review.launchInAppReview
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -40,6 +46,10 @@ fun HomeScreen(
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
     var showDialog by rememberSaveable { mutableStateOf(false) }
+    val activity = LocalContext.current.findActivity()
+    LaunchedEffect(viewModel, activity) {
+        viewModel.reviewRequests.collect { activity?.let { launchInAppReview(it) } }
+    }
 
     Scaffold(
         topBar = {
@@ -82,6 +92,12 @@ fun HomeScreen(
             },
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Composable

@@ -6,6 +6,10 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import com.postpole.template.analytics.Analytics
+import com.postpole.template.analytics.AnalyticsEvents
+import com.postpole.template.analytics.AnalyticsParams
+import com.postpole.template.analytics.NoOpAnalytics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -16,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -34,7 +39,13 @@ class BillingRepository(
     private val maxAcknowledgeAttempts: Int = 3,
     private val acknowledgeBackoffMs: Long = 500,
     private val log: (String) -> Unit = { Log.w("BillingRepository", it) },
+    private val analytics: Analytics = NoOpAnalytics,
 ) {
+    private enum class Source { PURCHASE_FLOW, REFRESH }
+
+    @Volatile
+    private var loadedProduct: ProductResult.Loaded? = null
+
     val isPro: StateFlow<Boolean> = dataStore.data
         .map { it[IS_PRO] ?: false }
         .stateIn(scope, SharingStarted.Eagerly, false)
@@ -76,6 +87,7 @@ class BillingRepository(
         if (!connectWithRetry()) return false
         when (val product = gateway.queryProduct()) {
             is ProductResult.Loaded -> {
+                loadedProduct = product
                 _price.value = product.formattedPrice
                 _productUnavailable.value = false
             }
@@ -83,10 +95,14 @@ class BillingRepository(
                 _price.value = null
                 _productUnavailable.value = true
             }
-            ProductResult.Failed -> Unit
+            ProductResult.Failed -> analytics.recordNonFatal(BillingException("Product details query failed"))
         }
-        val owned = gateway.queryPurchases() ?: return false
-        applyPurchases(owned, revokeIfAbsent = true)
+        val owned = gateway.queryPurchases()
+        if (owned == null) {
+            analytics.recordNonFatal(BillingException("Purchases query failed"))
+            return false
+        }
+        applyPurchases(owned, revokeIfAbsent = true, source = Source.REFRESH)
         true
     }
 
@@ -100,30 +116,56 @@ class BillingRepository(
 
     fun launchPurchase(activity: Activity): Boolean {
         val launched = gateway.launchPurchase(activity)
-        if (!launched) _messages.trySend(BillingMessage.LAUNCH_FAILED)
+        if (launched) {
+            analytics.logEvent(AnalyticsEvents.PURCHASE_STARTED)
+        } else {
+            analytics.recordNonFatal(BillingException("Could not launch purchase flow"))
+            _messages.trySend(BillingMessage.LAUNCH_FAILED)
+        }
         return launched
     }
 
     private suspend fun onUpdate(update: PurchaseUpdate) {
         when (update) {
-            is PurchaseUpdate.Purchases -> applyPurchases(update.purchases, revokeIfAbsent = false)
+            is PurchaseUpdate.Purchases ->
+                applyPurchases(update.purchases, revokeIfAbsent = false, source = Source.PURCHASE_FLOW)
             PurchaseUpdate.AlreadyOwned -> refresh()
             PurchaseUpdate.Canceled -> Unit
             is PurchaseUpdate.Error -> {
                 log("Purchase failed with code ${update.code}")
+                analytics.recordNonFatal(BillingException("Purchase failed with code ${update.code}"))
                 _messages.trySend(BillingMessage.PURCHASE_ERROR)
             }
         }
     }
 
-    private suspend fun applyPurchases(purchases: List<OwnedPurchase>, revokeIfAbsent: Boolean) {
+    private suspend fun applyPurchases(purchases: List<OwnedPurchase>, revokeIfAbsent: Boolean, source: Source) {
         val purchased = purchases.filter { it.status == PurchaseStatus.PURCHASED }
         _pending.value = purchased.isEmpty() && purchases.any { it.status == PurchaseStatus.PENDING }
         if (purchased.isNotEmpty()) {
+            val wasPro = dataStore.data.first()[IS_PRO] ?: false
             setPro(true)
+            if (!wasPro) logPurchaseEvent(source)
             purchased.filter { !it.acknowledged }.forEach { acknowledgeWithRetry(it.token) }
         } else if (revokeIfAbsent) {
             setPro(false)
+        }
+    }
+
+    /** `purchase` (with value + currency) for a fresh buy, `purchase_restored` when found on refresh/restore. */
+    private fun logPurchaseEvent(source: Source) {
+        when (source) {
+            Source.PURCHASE_FLOW -> {
+                val product = loadedProduct
+                val params = buildMap<String, Any> {
+                    if (product != null && product.priceMicros > 0 && product.currencyCode.isNotEmpty()) {
+                        put(AnalyticsParams.VALUE, product.priceMicros / 1_000_000.0)
+                        put(AnalyticsParams.CURRENCY, product.currencyCode)
+                    }
+                }
+                analytics.logEvent(AnalyticsEvents.PURCHASE, params)
+            }
+            Source.REFRESH -> analytics.logEvent(AnalyticsEvents.PURCHASE_RESTORED)
         }
     }
 
@@ -138,6 +180,7 @@ class BillingRepository(
                 backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
             }
         }
+        analytics.recordNonFatal(BillingException("Acknowledge failed after $maxAcknowledgeAttempts attempts"))
     }
 
     private suspend fun connectWithRetry(): Boolean {

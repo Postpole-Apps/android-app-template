@@ -115,7 +115,11 @@ class PlayBillingGateway(
             return ProductResult.Unavailable
         }
         launchable = LaunchableProduct(details, chosen.second)
-        return ProductResult.Loaded(chosen.first.formattedPrice)
+        return ProductResult.Loaded(
+            formattedPrice = chosen.first.formattedPrice,
+            priceMicros = chosen.first.priceAmountMicros,
+            currencyCode = chosen.first.priceCurrencyCode,
+        )
     }
 
     override suspend fun queryPurchases(): List<OwnedPurchase>? {

@@ -13,7 +13,13 @@ data class OwnedPurchase(
 
 /** Result of loading the Pro product from Play. */
 sealed interface ProductResult {
-    data class Loaded(val formattedPrice: String) : ProductResult
+    data class Loaded(
+        val formattedPrice: String,
+        /** Price in micro-units (1,000,000 = one unit of currency), 0 if unknown. */
+        val priceMicros: Long = 0,
+        /** ISO 4217 code, empty if unknown. */
+        val currencyCode: String = "",
+    ) : ProductResult
 
     /** Play answered but the product (or its purchasable offer) is not available. */
     data object Unavailable : ProductResult
@@ -21,6 +27,9 @@ sealed interface ProductResult {
     /** The query itself failed (network, service error); worth retrying later. */
     data object Failed : ProductResult
 }
+
+/** Wraps a billing failure so Crashlytics groups them as one non-fatal type. */
+class BillingException(message: String) : Exception(message)
 
 /** One-shot, user-visible billing problems. */
 enum class BillingMessage { PURCHASE_ERROR, LAUNCH_FAILED }
