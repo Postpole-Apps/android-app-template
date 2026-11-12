@@ -1,3 +1,6 @@
+import java.util.Base64
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -6,6 +9,31 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.room)
 }
+
+// Release signing: KEYSTORE_BASE64 (CI) or KEYSTORE_FILE (local path), plus KEYSTORE_PASSWORD,
+// KEY_ALIAS, KEY_PASSWORD. Each is read from the environment first, then local.properties.
+// Never commit keys. Without all of them the release build is left unsigned.
+val localProps = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+
+fun signingValue(name: String): String? =
+    (System.getenv(name) ?: localProps.getProperty(name))?.takeIf { it.isNotBlank() }
+
+val signingKeystore: File? = run {
+    val b64 = signingValue("KEYSTORE_BASE64")
+    val path = signingValue("KEYSTORE_FILE")
+    when {
+        b64 != null -> layout.buildDirectory.file("signing/release.keystore").get().asFile.also {
+            it.parentFile.mkdirs()
+            it.writeBytes(Base64.getMimeDecoder().decode(b64))
+        }
+        path != null -> rootProject.file(path).takeIf { it.exists() }
+        else -> null
+    }
+}
+val signingComplete = signingKeystore != null &&
+    listOf("KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD").all { signingValue(it) != null }
 
 android {
     namespace = "com.postpole.template"
@@ -24,8 +52,20 @@ android {
         buildConfigField("String", "PRO_PRODUCT_ID", "\"$proProductId\"")
     }
 
+    signingConfigs {
+        if (signingComplete) {
+            create("release") {
+                storeFile = signingKeystore
+                storePassword = signingValue("KEYSTORE_PASSWORD")
+                keyAlias = signingValue("KEY_ALIAS")
+                keyPassword = signingValue("KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (signingComplete) signingConfig = signingConfigs.getByName("release")
             // Native symbols for Crashlytics / Play Console (no-op when the app has no native code).
             ndk.debugSymbolLevel = "FULL"
             isMinifyEnabled = true

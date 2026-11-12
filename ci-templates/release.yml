@@ -1,0 +1,79 @@
+# Copy to .github/workflows/release.yml (the bot cannot push to .github/workflows/).
+# Secrets: KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD, PLAY_SERVICE_ACCOUNT_JSON.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      upload_to_internal_track:
+        description: Upload the AAB as a draft to the Play internal track
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew
+
+      - name: Build release AAB
+        run: ./gradlew bundleRelease
+
+      - name: Read packageName from build.gradle.kts
+        id: pkg
+        run: |
+          name="$(sed -n 's/^[[:space:]]*applicationId = "\(.*\)"/\1/p' app/build.gradle.kts | head -n1)"
+          test -n "$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-aab
+          path: app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mapping-and-symbols
+          path: |
+            app/build/outputs/mapping/release/mapping.txt
+            app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
+          if-no-files-found: warn
+
+      - name: Upload to Play internal track (draft)
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_to_internal_track
+        # TODO(maintainer): replace the tag with the full commit SHA of the release you trust
+        # (git ls-remote https://github.com/r0adkll/upload-google-play 'refs/tags/v1*').
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ steps.pkg.outputs.name }}
+          releaseFiles: app/build/outputs/bundle/release/*.aab
+          track: internal
+          status: draft
+          mappingFile: app/build/outputs/mapping/release/mapping.txt
+          debugSymbols: app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip
