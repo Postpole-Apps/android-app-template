@@ -25,7 +25,10 @@ fun AppNavHost() {
             )
         }
         composable(Routes.SETTINGS) {
-            SettingsScreen(onBack = { navController.popBackStack() })
+            SettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenPro = { navController.navigate(Routes.PRO) },
+            )
         }
         composable(Routes.PRO) {
             ProScreen(onBack = { navController.popBackStack() })

@@ -10,6 +10,18 @@
     <string name="add">Add</string>
     <string name="cancel">Cancel</string>
     <string name="empty_items">No items yet. Tap + to add one.</string>
-    <string name="settings_placeholder">Settings go here.</string>
-    <string name="pro_placeholder">Pro features go here.</string>
+    <string name="pro_features_title">Unlock everything</string>
+    <string name="pro_feature_1">Feature one (placeholder)</string>
+    <string name="pro_feature_2">Feature two (placeholder)</string>
+    <string name="pro_feature_3">Feature three (placeholder)</string>
+    <string name="pro_buy">Buy Pro — %1$s</string>
+    <string name="pro_loading">Loading price…</string>
+    <string name="pro_unavailable">Pro isn\'t available right now. Please try again later.</string>
+    <string name="pro_error_purchase">The purchase didn\'t go through. Please try again.</string>
+    <string name="pro_error_launch">Couldn\'t open Google Play. Please try again.</string>
+    <string name="pro_restore">Restore purchases</string>
+    <string name="pro_pending">Your purchase is pending. Pro will unlock once the payment completes.</string>
+    <string name="pro_active">Pro active</string>
+    <string name="pro_locked">This feature is part of Pro.</string>
+    <string name="upgrade_to_pro">Upgrade to Pro</string>
 </resources>
