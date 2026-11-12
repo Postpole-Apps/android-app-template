@@ -11,7 +11,19 @@ data class OwnedPurchase(
     val acknowledged: Boolean,
 )
 
-data class ProProduct(val formattedPrice: String)
+/** Result of loading the Pro product from Play. */
+sealed interface ProductResult {
+    data class Loaded(val formattedPrice: String) : ProductResult
+
+    /** Play answered but the product (or its purchasable offer) is not available. */
+    data object Unavailable : ProductResult
+
+    /** The query itself failed (network, service error); worth retrying later. */
+    data object Failed : ProductResult
+}
+
+/** One-shot, user-visible billing problems. */
+enum class BillingMessage { PURCHASE_ERROR, LAUNCH_FAILED }
 
 /** Result of the purchase flow as reported by Play. */
 sealed interface PurchaseUpdate {
@@ -31,7 +43,7 @@ interface BillingGateway {
     /** Returns true when connected (no-op if already connected). */
     suspend fun connect(): Boolean
 
-    suspend fun queryProduct(): ProProduct?
+    suspend fun queryProduct(): ProductResult
 
     /** Purchases of the Pro product currently owned, or null if the query failed. */
     suspend fun queryPurchases(): List<OwnedPurchase>?

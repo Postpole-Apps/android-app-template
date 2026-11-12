@@ -2,6 +2,7 @@ package com.postpole.template.billing
 
 import android.app.Activity
 import android.content.Context
+import android.util.Log
 import com.android.billingclient.api.AcknowledgePurchaseParams
 import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingClientStateListener
@@ -14,7 +15,7 @@ import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.android.billingclient.api.acknowledgePurchase
-import com.android.billingclient.api.queryProductDetails
+import com.android.billingclient.api.QueryProductDetailsResult
 import com.android.billingclient.api.queryPurchasesAsync
 import com.postpole.template.BuildConfig
 import kotlinx.coroutines.CompletableDeferred
@@ -33,8 +34,10 @@ class PlayBillingGateway(
     private val _disconnects = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     override val disconnects: Flow<Unit> = _disconnects.asSharedFlow()
 
+    private class LaunchableProduct(val details: ProductDetails, val offerToken: String)
+
     @Volatile
-    private var productDetails: ProductDetails? = null
+    private var launchable: LaunchableProduct? = null
 
     private val client: BillingClient = BillingClient.newBuilder(context.applicationContext)
         .setListener(
@@ -55,6 +58,7 @@ class PlayBillingGateway(
             },
         )
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+        .enableAutoServiceReconnection()
         .build()
 
     override suspend fun connect(): Boolean {
@@ -75,7 +79,7 @@ class PlayBillingGateway(
         return done.await()
     }
 
-    override suspend fun queryProduct(): ProProduct? {
+    override suspend fun queryProduct(): ProductResult {
         val params = QueryProductDetailsParams.newBuilder()
             .setProductList(
                 listOf(
@@ -86,12 +90,32 @@ class PlayBillingGateway(
                 ),
             )
             .build()
-        val result = client.queryProductDetails(params)
-        if (result.billingResult.responseCode != BillingClient.BillingResponseCode.OK) return null
-        val details = result.productDetailsList?.firstOrNull() ?: return null
-        productDetails = details
-        val price = details.oneTimePurchaseOfferDetails?.formattedPrice ?: return null
-        return ProProduct(price)
+        // The ktx wrapper drops unfetchedProductList, so use the callback API to see status codes.
+        val done = CompletableDeferred<Pair<BillingResult, QueryProductDetailsResult>>()
+        client.queryProductDetailsAsync(params) { billingResult, queryResult ->
+            done.complete(billingResult to queryResult)
+        }
+        val (billingResult, result) = done.await()
+        if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
+            Log.w(TAG, "queryProductDetails failed: ${billingResult.responseCode}")
+            return ProductResult.Failed
+        }
+        result.unfetchedProductList.forEach {
+            Log.w(TAG, "Product ${it.productId} not fetched, status code ${it.statusCode}")
+        }
+        val details = result.productDetailsList.firstOrNull()
+        val offers = details?.oneTimePurchaseOfferDetailsList.orEmpty()
+            .mapNotNull { o -> o.offerToken?.takeIf { it.isNotEmpty() }?.let { o to it } }
+        // The legacy single-offer getter returns the legacy-compatible purchase option; prefer it.
+        @Suppress("DEPRECATION")
+        val legacyToken = details?.oneTimePurchaseOfferDetails?.offerToken
+        val chosen = offers.firstOrNull { it.second == legacyToken } ?: offers.firstOrNull()
+        if (details == null || chosen == null) {
+            launchable = null
+            return ProductResult.Unavailable
+        }
+        launchable = LaunchableProduct(details, chosen.second)
+        return ProductResult.Loaded(chosen.first.formattedPrice)
     }
 
     override suspend fun queryPurchases(): List<OwnedPurchase>? {
@@ -105,12 +129,13 @@ class PlayBillingGateway(
     }
 
     override fun launchPurchase(activity: Activity): Boolean {
-        val details = productDetails ?: return false
+        val product = launchable ?: return false
         val params = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(
                 listOf(
                     BillingFlowParams.ProductDetailsParams.newBuilder()
-                        .setProductDetails(details)
+                        .setProductDetails(product.details)
+                        .setOfferToken(product.offerToken)
                         .build(),
                 ),
             )
@@ -124,6 +149,10 @@ class PlayBillingGateway(
             AcknowledgePurchaseParams.newBuilder().setPurchaseToken(token).build(),
         )
         return result.responseCode == BillingClient.BillingResponseCode.OK
+    }
+
+    private companion object {
+        const val TAG = "PlayBillingGateway"
     }
 
     private fun Purchase.toOwned() = OwnedPurchase(
