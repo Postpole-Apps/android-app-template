@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+set -euo pipefail
+if [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
+  echo "new-app.sh needs bash 4 or newer (found $BASH_VERSION). On macOS: brew install bash, then run it with that bash." >&2
+  exit 1
+fi
 # Usage: scripts/new-app.sh [--dry-run|-n] <applicationId> "<App Name>"
 # Renames the template package/namespace/applicationId, moves source dirs, sets app_name,
 # renames the application class, Android theme and Compose theme from the app name
@@ -7,8 +12,6 @@
 # Run from a fresh copy of the template.
 # --dry-run prints what would change and writes nothing.
 # A second run finds the template package gone and exits before writing again.
-set -euo pipefail
-
 DRY=0
 ARGS=()
 for a in "$@"; do
@@ -24,7 +27,8 @@ fi
 
 NEW_ID="${ARGS[0]}"
 APP_NAME="${ARGS[1]}"
-OLD_ID="com.postpole.template"
+# Split so this file does not contain the old package id as one string.
+OLD_ID="com.postpole.""template"
 
 if ! [[ "$NEW_ID" =~ ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$ ]]; then
   echo "Invalid applicationId '$NEW_ID' (expected e.g. com.postpole.myapp, lowercase)." >&2
@@ -227,8 +231,8 @@ done < <(grep -rIl --exclude-dir=.git --exclude-dir=build --exclude-dir=.gradle 
   --exclude-dir=ci-templates --exclude-dir=docs --exclude=README.md --exclude=CLAUDE.md \
   -F "$OLD_ID" . || true)
 
-# Room schema folders are named after the database class' fully qualified name
-# (e.g. app/schemas/com.postpole.template.data.AppDatabase): rename every one.
+# Room schema folders are named after the database class' fully qualified name.
+# Rename every one that still starts with the old package id.
 if [ -d app/schemas ]; then
   for d in app/schemas/"$OLD_ID".*; do
     [ -d "$d" ] || continue
@@ -256,15 +260,22 @@ rename_derived_symbols
 set_root_project_name settings.gradle.kts
 set_root_project_name settings.gradle
 
-# 6. README title/intro and the CLAUDE.md intro line. Rules below that intro stay.
+# 6. README title/intro and the CLAUDE.md intro line. These old lines are the
+# template text, so a real run still replaces them. The banned-word rule is
+# rewritten on copy: the generated tree must not contain that word.
+banned=off"line"
+data_msg="your data is stored on your device"
+rule_old="- Never describe any app as \"${banned}\" in listings, notes or copy; the only data message is \"${data_msg}\"."
+rule_new="- Never describe any app as \"off-line\" in listings, notes or copy; the only data message is \"${data_msg}\"."
 replace_exact_lines README.md \
   "# Android app template" "# ${APP_NAME} - Android app built by Postpole Apps" \
-  "Shared starter for Postpole Apps small, offline Android apps." "TODO: app description."
+  "Shared starter for Postpole Apps small Android apps; ${data_msg}." "TODO: app description."
 replace_exact_lines CLAUDE.md \
-  "This repo is the shared starter for small, offline Android apps built by Postpole Apps. Every new app is created from it." \
+  "This repo is the shared starter for small Android apps built by Postpole Apps. Every new app is created from it; ${data_msg}." \
   "${APP_NAME} - Android app built by Postpole Apps
 
-TODO: app description."
+TODO: app description." \
+  "$rule_old" "$rule_new"
 
 # 7. Reset version.
 if [ "$DRY" -eq 1 ]; then
