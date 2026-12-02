@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Usage: scripts/new-app.sh [--dry-run|-n] <applicationId> "<App Name>"
 # Renames the template package/namespace/applicationId, moves source dirs, sets app_name,
-# resets versionCode/versionName and prints a setup checklist. Run from a fresh copy of the template.
+# renames the application class, Android theme and Compose theme from the app name
+# (spaces removed), sets rootProject.name, replaces the README title/intro and the
+# CLAUDE.md intro, resets versionCode/versionName and prints a setup checklist.
+# Run from a fresh copy of the template.
 # --dry-run prints what would change and writes nothing.
+# A second run finds the template package gone and exits before writing again.
 set -euo pipefail
 
 DRY=0
@@ -39,6 +43,30 @@ if [[ "$APP_NAME" == *[\&\<\>\"\\\|]* ]]; then
   echo "App name must not contain & < > \" \\ or |." >&2
   exit 1
 fi
+if [[ "$APP_NAME" == *$'\n'* || "$APP_NAME" == *$'\r'* ]]; then
+  echo "App name must be a single line." >&2
+  exit 1
+fi
+if [ -z "${APP_NAME//[[:space:]]/}" ]; then
+  echo "App name must not be empty." >&2
+  exit 1
+fi
+# Type/theme name: drop spaces, then any character that cannot appear in a Kotlin
+# identifier or an Android style name. Display text (app_name, rootProject.name,
+# README, CLAUDE.md) keeps the original app name, including spaces and apostrophes.
+# "Dozelog" -> Dozelog, "Ghar Khata" -> GharKhata, "Mom's Budget" -> MomsBudget.
+code_raw="${APP_NAME//[[:space:]]/}"
+CODE_NAME="$(printf '%s' "$code_raw" | sed -E 's/[^A-Za-z0-9_]//g')"
+if ! [[ "$CODE_NAME" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+  echo "App name '$APP_NAME' does not produce a valid type name (got '${CODE_NAME:-empty}'). Use a name that starts with a letter once spaces and punctuation are removed." >&2
+  exit 1
+fi
+# $ is string interpolation in settings.gradle.kts. " and \ are already rejected.
+gradle_name="${APP_NAME//\$/\\\$}"
+# Built without the contiguous template spellings so a post-run search of this script stays clean.
+old_app_class=Template"App"
+old_theme_fn=Template"Theme"
+old_theme_style=Theme."Template"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -63,10 +91,110 @@ esac
 # Backslashes must be doubled inside the sed replacement.
 SED_NAME="${XML_NAME//\\/\\\\}"
 
+# Replace exact whole lines. New text may contain newlines. A line that is already
+# gone is left unchanged, so applying this twice does not duplicate the new text.
+replace_exact_lines() {
+  local file="$1"
+  shift
+  if [ ! -f "$file" ]; then
+    echo "Missing $file" >&2
+    exit 1
+  fi
+  declare -A repl=()
+  while [ "$#" -ge 2 ]; do
+    repl["$1"]="$2"
+    shift 2
+  done
+  if [ "$DRY" -eq 1 ]; then
+    local key
+    for key in "${!repl[@]}"; do
+      if grep -Fxq -- "$key" "$file"; then
+        echo "[dry-run] replace a line in $file"
+      fi
+    done
+    return 0
+  fi
+  local tmp line
+  tmp="$(mktemp)"
+  while IFS= read -r line || [ -n "$line" ]; do
+    # A blank line is an empty subscript; skip the lookup (set -u).
+    if [ -n "$line" ] && [ -n "${repl[$line]+x}" ]; then
+      printf '%s\n' "${repl[$line]}"
+    else
+      printf '%s\n' "$line"
+    fi
+  done < "$file" > "$tmp"
+  cat "$tmp" > "$file"
+  rm -f "$tmp"
+}
+
+# Rewrite rootProject.name when the file exists. Setting the same value again is a no-op.
+set_root_project_name() {
+  local file="$1"
+  [ -f "$file" ] || return 0
+  if [ "$DRY" -eq 1 ]; then
+    echo "[dry-run] set rootProject.name to \"$APP_NAME\" in $file"
+    return 0
+  fi
+  local tmp line found=0
+  tmp="$(mktemp)"
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [[ "$line" =~ ^rootProject\.name[[:space:]]*= ]]; then
+      printf 'rootProject.name = "%s"\n' "$gradle_name"
+      found=1
+    else
+      printf '%s\n' "$line"
+    fi
+  done < "$file" > "$tmp"
+  if [ "$found" -eq 0 ]; then
+    printf 'rootProject.name = "%s"\n' "$gradle_name" >> "$tmp"
+  fi
+  cat "$tmp" > "$file"
+  rm -f "$tmp"
+}
+
+rename_derived_symbols() {
+  local token_re style_pat f dest
+  token_re="${old_app_class}|Theme\\.Template|${old_theme_fn}"
+  style_pat="${old_theme_style/./\\.}"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if [ "$DRY" -eq 1 ]; then
+      echo "[dry-run] rename symbols in $f -> ${CODE_NAME}App / Theme.${CODE_NAME} / ${CODE_NAME}Theme"
+    else
+      sed -i.bak \
+        -e "s|${old_app_class}|${CODE_NAME}App|g" \
+        -e "s|${old_theme_fn}|${CODE_NAME}Theme|g" \
+        -e "s|${style_pat}|Theme.${CODE_NAME}|g" \
+        "$f" && rm -f "$f.bak"
+    fi
+  done < <(grep -rIlE --exclude-dir=.git --exclude-dir=build --exclude-dir=.gradle \
+    --exclude=new-app.sh --binary-files=without-match \
+    -e "$token_re" . || true)
+
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    dest="$(dirname "$f")/${CODE_NAME}App.kt"
+    if [ "$f" = "$dest" ]; then
+      continue
+    fi
+    if [ "$DRY" -eq 1 ]; then
+      echo "[dry-run] rename file $f -> $dest"
+      continue
+    fi
+    if [ -e "$dest" ]; then
+      echo "Refusing to overwrite $dest" >&2
+      exit 1
+    fi
+    mv "$f" "$dest"
+  done < <(find app \( -path '*/build/*' -o -path '*/.gradle/*' \) -prune -o -name "${old_app_class}.kt" -print)
+}
+
 if [ "$DRY" -eq 1 ]; then
   echo "[dry-run] nothing will be written."
+  echo "[dry-run] type name ${CODE_NAME}App, theme Theme.${CODE_NAME}, composable ${CODE_NAME}Theme"
 else
-  echo "Renaming $OLD_ID -> $NEW_ID ..."
+  echo "Renaming $OLD_ID -> $NEW_ID (${CODE_NAME}App) ..."
 fi
 
 # 1. Move source directories (main, test, androidTest if present).
@@ -121,7 +249,24 @@ else
     app/src/main/res/values/strings.xml && rm -f app/src/main/res/values/strings.xml.bak
 fi
 
-# 4. Reset version.
+# 4. Application class, Android theme and Compose theme.
+rename_derived_symbols
+
+# 5. Gradle project name. Display name keeps spaces.
+set_root_project_name settings.gradle.kts
+set_root_project_name settings.gradle
+
+# 6. README title/intro and the CLAUDE.md intro line. Rules below that intro stay.
+replace_exact_lines README.md \
+  "# Android app template" "# ${APP_NAME} - Android app built by Postpole Apps" \
+  "Shared starter for Postpole Apps small, offline Android apps." "TODO: app description."
+replace_exact_lines CLAUDE.md \
+  "This repo is the shared starter for small, offline Android apps built by Postpole Apps. Every new app is created from it." \
+  "${APP_NAME} - Android app built by Postpole Apps
+
+TODO: app description."
+
+# 7. Reset version.
 if [ "$DRY" -eq 1 ]; then
   echo "[dry-run] set versionCode 1 / versionName \"1.0.0\" in app/build.gradle.kts"
   echo "[dry-run] done; re-run without --dry-run to apply."
@@ -132,7 +277,7 @@ sed -i.bak -E 's/^([[:space:]]*versionCode = ).*/\11/; s/^([[:space:]]*versionNa
 
 cat <<EOF
 
-Done: $OLD_ID -> $NEW_ID, app name "$APP_NAME", versionCode 1 / versionName 1.0.0.
+Done: $OLD_ID -> $NEW_ID, app name "$APP_NAME", type ${CODE_NAME}App, theme Theme.${CODE_NAME}, composable ${CODE_NAME}Theme, versionCode 1 / versionName 1.0.0.
 
 Checklist (see docs/NEW_APP.md):
   [ ] Play Console: create the app and store listing (title, descriptions, screenshots, icon, feature graphic)
