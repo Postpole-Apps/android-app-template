@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.postpole.template.R
+import com.postpole.template.data.Item
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,12 +46,28 @@ fun HomeScreen(
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
-    var showDialog by rememberSaveable { mutableStateOf(false) }
     val activity = LocalContext.current.findActivity()
     LaunchedEffect(viewModel, activity) {
         viewModel.reviewRequests.collect { activity?.let { launchInAppReview(it) } }
     }
 
+    HomeContent(
+        items = items,
+        onOpenSettings = onOpenSettings,
+        onOpenPro = onOpenPro,
+        onAddItem = viewModel::addItem,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun HomeContent(
+    items: List<Item>,
+    onOpenSettings: () -> Unit,
+    onOpenPro: () -> Unit,
+    onAddItem: (String) -> Unit,
+) {
+    var showDialog by rememberSaveable { mutableStateOf(false) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -87,7 +104,7 @@ fun HomeScreen(
         AddItemDialog(
             onDismiss = { showDialog = false },
             onConfirm = {
-                viewModel.addItem(it)
+                onAddItem(it)
                 showDialog = false
             },
         )
