@@ -64,6 +64,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setDefaultCurrency(code: String) {
+        // A rejected (invalid) code is ignored: no crash, no event.
         viewModelScope.launch { settings.setDefaultCurrency(code) }
     }
 
