@@ -24,6 +24,14 @@ fun defaultCurrencyFor(locale: Locale): String =
         "USD"
     }
 
+private fun isValidCurrencyCode(code: String): Boolean =
+    code.isNotBlank() && try {
+        Currency.getInstance(code)
+        true
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+
 @Singleton
 class SettingsRepository @Inject constructor(
     private val dataStore: DataStore<Preferences>,
@@ -36,8 +44,8 @@ class SettingsRepository @Inject constructor(
     }
 
     /** User's choice, or the device-locale currency until they pick one. */
-    val defaultCurrency: Flow<String> = dataStore.data.map {
-        it[DEFAULT_CURRENCY] ?: defaultCurrencyFor(Locale.getDefault())
+    val defaultCurrency: Flow<String> = dataStore.data.map { prefs ->
+        prefs[DEFAULT_CURRENCY]?.takeIf { isValidCurrencyCode(it) } ?: defaultCurrencyFor(Locale.getDefault())
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
@@ -48,8 +56,12 @@ class SettingsRepository @Inject constructor(
         dataStore.edit { it[THEME_MODE] = mode.name }
     }
 
-    suspend fun setDefaultCurrency(code: String) {
-        dataStore.edit { it[DEFAULT_CURRENCY] = code }
+    /** Stores [code] (trimmed, upper-cased) if it is a valid ISO 4217 code. Returns true when stored. */
+    suspend fun setDefaultCurrency(code: String): Boolean {
+        val normalized = code.trim().uppercase(Locale.ROOT)
+        if (!isValidCurrencyCode(normalized)) return false
+        dataStore.edit { it[DEFAULT_CURRENCY] = normalized }
+        return true
     }
 
     private companion object {
