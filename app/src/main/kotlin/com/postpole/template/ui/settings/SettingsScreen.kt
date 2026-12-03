@@ -1,6 +1,5 @@
 package com.postpole.template.ui.settings
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -46,6 +45,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.postpole.template.BuildConfig
 import com.postpole.template.R
 import com.postpole.template.data.ThemeMode
+import com.postpole.template.util.launchSafelyOrToast
+import com.postpole.template.util.startExternalActivity
 import java.util.Currency
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,16 +127,16 @@ fun SettingsScreen(
             ListItem(
                 headlineContent = { Text(stringResource(R.string.backup_export_json)) },
                 supportingContent = { Text(stringResource(R.string.backup_export_json_hint)) },
-                modifier = Modifier.clickable { exportJson.launch(backupFileName("json")) },
+                modifier = Modifier.clickable { context.launchSafelyOrToast { exportJson.launch(backupFileName("json")) } },
             )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.backup_import_json)) },
                 supportingContent = { Text(stringResource(R.string.backup_import_json_hint)) },
-                modifier = Modifier.clickable { pickImport.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                modifier = Modifier.clickable { context.launchSafelyOrToast { pickImport.launch(arrayOf("application/json", "text/plain", "*/*")) } },
             )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.backup_export_csv)) },
-                modifier = Modifier.clickable { exportCsv.launch(backupFileName("csv")) },
+                modifier = Modifier.clickable { context.launchSafelyOrToast { exportCsv.launch(backupFileName("csv")) } },
             )
             HorizontalDivider()
 
@@ -290,11 +291,7 @@ private fun backupFileName(extension: String): String {
 }
 
 private fun Context.openLink(intent: Intent) {
-    try {
-        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: ActivityNotFoundException) {
-        // No browser / mail app installed: nothing sensible to do.
-    }
+    startExternalActivity(intent)
 }
 
 /** Resolves [SettingsEvent]s to localized text. */
