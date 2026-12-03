@@ -1,7 +1,5 @@
 package com.postpole.template.ui.settings
 
-import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -46,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.postpole.template.BuildConfig
 import com.postpole.template.R
 import com.postpole.template.data.ThemeMode
+import com.postpole.template.util.ExternalIntents
 import java.util.Currency
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,16 +125,20 @@ fun SettingsScreen(
             ListItem(
                 headlineContent = { Text(stringResource(R.string.backup_export_json)) },
                 supportingContent = { Text(stringResource(R.string.backup_export_json_hint)) },
-                modifier = Modifier.clickable { exportJson.launch(backupFileName("json")) },
+                modifier = Modifier.clickable { ExternalIntents.launchOrNotify(context) { exportJson.launch(backupFileName("json")) } },
             )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.backup_import_json)) },
                 supportingContent = { Text(stringResource(R.string.backup_import_json_hint)) },
-                modifier = Modifier.clickable { pickImport.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                modifier = Modifier.clickable {
+                    ExternalIntents.launchOrNotify(context) {
+                        pickImport.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    }
+                },
             )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.backup_export_csv)) },
-                modifier = Modifier.clickable { exportCsv.launch(backupFileName("csv")) },
+                modifier = Modifier.clickable { ExternalIntents.launchOrNotify(context) { exportCsv.launch(backupFileName("csv")) } },
             )
             HorizontalDivider()
 
@@ -162,7 +165,10 @@ fun SettingsScreen(
             ListItem(
                 headlineContent = { Text(stringResource(R.string.settings_privacy_policy)) },
                 modifier = Modifier.clickable {
-                    context.openLink(Intent(Intent.ACTION_VIEW, Uri.parse(context.getString(R.string.privacy_policy_url))))
+                    ExternalIntents.startActivity(
+                        context,
+                        Intent(Intent.ACTION_VIEW, Uri.parse(context.getString(R.string.privacy_policy_url))),
+                    )
                 },
             )
             ListItem(
@@ -170,7 +176,8 @@ fun SettingsScreen(
                 supportingContent = { Text(stringResource(R.string.support_email)) },
                 modifier = Modifier.clickable {
                     val email = context.getString(R.string.support_email)
-                    context.openLink(
+                    ExternalIntents.startActivity(
+                        context,
                         Intent(Intent.ACTION_SENDTO).apply {
                             data = Uri.parse("mailto:")
                             putExtra(Intent.EXTRA_EMAIL, arrayOf(email))
@@ -287,14 +294,6 @@ private fun currencyLabel(code: String): String =
 private fun backupFileName(extension: String): String {
     val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
     return "backup-$date.$extension"
-}
-
-private fun Context.openLink(intent: Intent) {
-    try {
-        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: ActivityNotFoundException) {
-        // No browser / mail app installed: nothing sensible to do.
-    }
 }
 
 /** Resolves [SettingsEvent]s to localized text. */

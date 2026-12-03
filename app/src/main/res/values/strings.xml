@@ -48,6 +48,7 @@
     <string name="backup_import_confirm_message">This replaces all current data in the app with the contents of the selected file. This can\'t be undone.</string>
     <string name="backup_import_confirm_action">Replace data</string>
     <string name="backup_exported_generic">File saved.</string>
+    <string name="no_app_to_handle">No app available to open this.</string>
     <string name="backup_export_failed">Couldn\'t save the file. Please try again.</string>
     <string name="backup_imported_generic">Backup restored.</string>
     <string name="backup_import_invalid">That isn\'t a valid backup file, or it\'s from a newer version of the app. Nothing was changed.</string>
