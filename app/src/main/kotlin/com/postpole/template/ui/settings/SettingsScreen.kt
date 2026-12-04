@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -274,7 +275,7 @@ private fun ChoiceDialog(title: Int, onDismiss: () -> Unit, content: @Composable
 }
 
 private fun Modifier.fillMaxWidthClickable(onClick: () -> Unit): Modifier =
-    fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp)
+    fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick).padding(vertical = 12.dp)
 
 private fun ThemeMode.label(): Int = when (this) {
     ThemeMode.SYSTEM -> R.string.theme_system
