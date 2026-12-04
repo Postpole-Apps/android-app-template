@@ -18,6 +18,8 @@ Requires JDK 21 and the Android SDK (`ANDROID_HOME` or `local.properties` with `
 ./gradlew assembleRelease
 ```
 
+Compose UI tests (for example `ProGateTest`) run on the JVM with Robolectric, so `./gradlew testDebugUnitTest` runs them; no emulator or device is needed.
+
 ## New app from this template
 Use GitHub "Use this template", then run `scripts/new-app.sh <applicationId> "<App Name>"`. Full steps: [docs/NEW_APP.md](docs/NEW_APP.md).
 
