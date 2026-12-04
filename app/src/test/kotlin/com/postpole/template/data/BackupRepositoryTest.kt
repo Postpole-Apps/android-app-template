@@ -80,6 +80,90 @@ class BackupRepositoryTest {
         assertEquals(listOf("keep"), db.itemDao().getAll().map { it.title })
     }
 
+    private fun backupJson(items: Int, title: (Int) -> String = { "t$it" }, id: (Int) -> Long = { it + 1L }): String =
+        buildString {
+            append("""{"format":"postpole-backup","version":1,"exportedAt":1,"items":[""")
+            for (i in 0 until items) {
+                if (i > 0) append(',')
+                append("""{"id":${id(i)},"title":"${title(i)}","createdAt":1}""")
+            }
+            append("]}")
+        }
+
+    private suspend fun assertRejectedAndUntouched(bytes: ByteArray) {
+        db.itemDao().deleteAll()
+        db.itemDao().insert(Item(title = "keep", createdAt = 1))
+        assertThrows(InvalidBackupException::class.java) {
+            runBlocking { repo.importJson(ByteArrayInputStream(bytes)) }
+        }
+        assertEquals(listOf("keep"), db.itemDao().getAll().map { it.title })
+    }
+
+    private suspend fun assertRejectedAndUntouched(text: String) = assertRejectedAndUntouched(text.toByteArray())
+
+    @Test
+    fun oversizedStream_isRejectedWithoutReadingTheRest() = runBlocking {
+        db.itemDao().insert(Item(title = "keep", createdAt = 1))
+        val stream = object : java.io.InputStream() {
+            var consumed = 0L
+            override fun read(): Int {
+                consumed++
+                return 'a'.code
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                b.fill('a'.code.toByte(), off, off + len)
+                consumed += len
+                return len
+            }
+        }
+        val e = assertThrows(InvalidBackupException::class.java) { runBlocking { repo.importJson(stream) } }
+        assertEquals("Backup file is too large", e.message)
+        assertEquals(true, stream.consumed <= BackupRepository.MAX_IMPORT_BYTES + 64 * 1024)
+        assertEquals(true, stream.consumed > BackupRepository.MAX_IMPORT_BYTES)
+        assertEquals(listOf("keep"), db.itemDao().getAll().map { it.title })
+    }
+
+    @Test
+    fun titleOf501Chars_isRejected() = runBlocking {
+        assertRejectedAndUntouched(backupJson(1, title = { "a".repeat(501) }))
+    }
+
+    @Test
+    fun idZero_isRejected() = runBlocking {
+        assertRejectedAndUntouched(backupJson(1, id = { 0 }))
+    }
+
+    @Test
+    fun negativeId_isRejected() = runBlocking {
+        assertRejectedAndUntouched(backupJson(1, id = { -5 }))
+    }
+
+    @Test
+    fun tooManyItems_isRejected() = runBlocking {
+        assertRejectedAndUntouched(backupJson(100_001))
+    }
+
+    @Test
+    fun binaryGarbage_isRejected() = runBlocking {
+        val garbage = ByteArray(4096) { (it * 31 + 0x80).toByte() }
+        assertRejectedAndUntouched(garbage)
+        assertRejectedAndUntouched(byteArrayOf(0xC3.toByte(), 0x28, 0xFF.toByte(), 0xFE.toByte()))
+    }
+
+    @Test
+    fun emptyStream_isRejected() = runBlocking {
+        assertRejectedAndUntouched(ByteArray(0))
+    }
+
+    @Test
+    fun validBackup_with500CharTitleAnd100Items_imports() = runBlocking {
+        val json = backupJson(100, title = { if (it == 0) "a".repeat(500) else "t$it" })
+        assertEquals(100, importText(json))
+        assertEquals(100, db.itemDao().getAll().size)
+        assertEquals(500, db.itemDao().getAll().first().title.length)
+    }
+
     @Test
     fun csv_hasHeaderEscapesAndNeutralisesFormulas() = runBlocking {
         val dao = db.itemDao()
