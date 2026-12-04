@@ -42,4 +42,20 @@ class ItemDaoTest {
         dao.delete(Item(id = id, title = "a", createdAt = 1))
         assertEquals(emptyList<Item>(), dao.observeAll().first())
     }
+
+    @Test
+    fun insertIfAbsent_keepsOrderingAndIgnoresExistingId() = runBlocking {
+        val a = Item(id = 1, title = "a", createdAt = 10)
+        val b = Item(id = 2, title = "b", createdAt = 20)
+        val c = Item(id = 3, title = "c", createdAt = 20)
+        dao.insertIfAbsent(a)
+        dao.insertIfAbsent(c)
+        dao.insertIfAbsent(b)
+        assertEquals(listOf(c, b, a), dao.observeAll().first())
+        dao.delete(b)
+        assertEquals(b.id, dao.insertIfAbsent(b))
+        assertEquals(listOf(c, b, a), dao.observeAll().first())
+        assertEquals(-1L, dao.insertIfAbsent(b.copy(title = "dup")))
+        assertEquals(listOf(c, b, a), dao.observeAll().first())
+    }
 }
