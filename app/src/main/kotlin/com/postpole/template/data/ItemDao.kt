@@ -3,6 +3,7 @@ package com.postpole.template.data
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
@@ -19,6 +20,10 @@ interface ItemDao {
 
     @Insert
     suspend fun insertAll(items: List<Item>)
+
+    /** Inserts with the item's explicit id; returns -1 and changes nothing if that id already exists. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(item: Item): Long
 
     @Query("DELETE FROM items")
     suspend fun deleteAll()

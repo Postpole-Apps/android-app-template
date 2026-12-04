@@ -14,6 +14,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -50,12 +58,32 @@ fun HomeScreen(
     LaunchedEffect(viewModel, activity) {
         viewModel.reviewRequests.collect { activity?.let { launchInAppReview(it) } }
     }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val resources = LocalContext.current.resources
+    LaunchedEffect(viewModel, snackbarHostState) {
+        viewModel.events.collect { event ->
+            if (event is HomeEvent.Deleted) {
+                // Replace any snackbar still showing; only the latest delete stays undoable.
+                snackbarHostState.currentSnackbarData?.dismiss()
+                launch {
+                    val result = snackbarHostState.showSnackbar(
+                        message = resources.getString(R.string.item_deleted, event.item.title),
+                        actionLabel = resources.getString(R.string.undo),
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) viewModel.undoDelete(event.item)
+                }
+            }
+        }
+    }
 
     HomeContent(
         items = items,
         onOpenSettings = onOpenSettings,
         onOpenPro = onOpenPro,
         onAddItem = viewModel::addItem,
+        onDeleteItem = viewModel::deleteItem,
+        snackbarHostState = snackbarHostState,
     )
 }
 
@@ -66,9 +94,12 @@ internal fun HomeContent(
     onOpenSettings: () -> Unit,
     onOpenPro: () -> Unit,
     onAddItem: (String) -> Unit,
+    onDeleteItem: (Item) -> Unit = {},
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     var showDialog by rememberSaveable { mutableStateOf(false) }
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
@@ -94,7 +125,17 @@ internal fun HomeContent(
                 contentPadding = PaddingValues(bottom = 88.dp),
             ) {
                 items(items, key = { it.id }) { item ->
-                    ListItem(headlineContent = { Text(item.title) })
+                    ListItem(
+                        headlineContent = { Text(item.title) },
+                        trailingContent = {
+                            IconButton(onClick = { onDeleteItem(item) }) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    contentDescription = stringResource(R.string.item_delete_cd, item.title),
+                                )
+                            }
+                        },
+                    )
                 }
             }
         }

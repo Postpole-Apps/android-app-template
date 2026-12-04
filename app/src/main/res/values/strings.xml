@@ -9,6 +9,9 @@
     <string name="add_item_title_label">Title</string>
     <string name="add">Add</string>
     <string name="cancel">Cancel</string>
+    <string name="item_delete_cd">Delete %s</string>
+    <string name="item_deleted">Deleted \"%s\"</string>
+    <string name="undo">Undo</string>
     <string name="empty_items">No items yet. Tap + to add one.</string>
     <string name="pro_features_title">Unlock everything</string>
     <string name="pro_feature_1">Feature one (placeholder)</string>

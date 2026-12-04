@@ -37,6 +37,20 @@ class ItemDaoTest {
     }
 
     @Test
+    fun reinsertWithExplicitId_keepsOrderAndIgnoresDuplicates() = runBlocking {
+        val a = Item(id = 1, title = "a", createdAt = 5)
+        val b = Item(id = 2, title = "b", createdAt = 5)
+        val c = Item(id = 3, title = "c", createdAt = 9)
+        dao.insertIfAbsent(a)
+        dao.insertIfAbsent(b)
+        dao.insertIfAbsent(c)
+        dao.delete(b)
+        dao.insertIfAbsent(b)
+        dao.insertIfAbsent(b.copy(title = "dup"))
+        assertEquals(listOf(c, b, a), dao.observeAll().first())
+    }
+
+    @Test
     fun delete_removesItem() = runBlocking {
         val id = dao.insert(Item(title = "a", createdAt = 1))
         dao.delete(Item(id = id, title = "a", createdAt = 1))

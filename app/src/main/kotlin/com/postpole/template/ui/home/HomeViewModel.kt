@@ -38,4 +38,26 @@ class HomeViewModel @Inject constructor(
             if (review.recordPositiveAction()) _reviewRequests.trySend(Unit)
         }
     }
+
+    private val _events = Channel<HomeEvent>(Channel.BUFFERED)
+
+    /** One-shot UI events (e.g. show the Undo snackbar). */
+    val events: Flow<HomeEvent> = _events.receiveAsFlow()
+
+    /** Deletes [item]. Deliberately not a positive action for the review policy. */
+    fun deleteItem(item: Item) {
+        viewModelScope.launch {
+            dao.delete(item)
+            _events.trySend(HomeEvent.Deleted(item))
+        }
+    }
+
+    /** Restores a deleted [item] with its original id and createdAt; no-op if the id exists. */
+    fun undoDelete(item: Item) {
+        viewModelScope.launch { dao.insertIfAbsent(item) }
+    }
+}
+
+sealed interface HomeEvent {
+    data class Deleted(val item: Item) : HomeEvent
 }
