@@ -53,7 +53,7 @@ class BackupRepository @Inject constructor(
      * validated first, so an invalid file leaves existing data untouched. Returns the item count.
      */
     suspend fun importJson(input: InputStream): Int {
-        val items = parse(input.readBytes().toString(Charsets.UTF_8))
+        val items = parse(readCapped(input))
         db.withTransaction {
             val dao = db.itemDao()
             dao.deleteAll()
@@ -74,6 +74,30 @@ class BackupRepository @Inject constructor(
         return items.size
     }
 
+    /** Reads in chunks, failing as soon as more than [MAX_IMPORT_BYTES] have been read; strict UTF-8. */
+    private fun readCapped(input: InputStream): String {
+        val buffer = ByteArray(CHUNK_SIZE)
+        val out = java.io.ByteArrayOutputStream()
+        var total = 0L
+        // Genuine I/O errors propagate as IOException (reported as a failure, not "invalid backup").
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            total += n
+            if (total > MAX_IMPORT_BYTES) throw InvalidBackupException("Backup file is too large")
+            out.write(buffer, 0, n)
+        }
+        return try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(out.toByteArray()))
+                .toString()
+        } catch (e: java.nio.charset.CharacterCodingException) {
+            throw InvalidBackupException("Backup file is not valid text", e)
+        }
+    }
+
     internal fun parse(text: String): List<Item> {
         try {
             val root = JSONObject(text)
@@ -83,14 +107,20 @@ class BackupRepository @Inject constructor(
                 throw InvalidBackupException("Unsupported backup version $version")
             }
             val array = root.getJSONArray("items")
+            if (array.length() > MAX_ITEMS) throw InvalidBackupException("Too many items")
             val seen = HashSet<Long>()
             return List(array.length()) { i ->
                 val o = array.getJSONObject(i)
                 val id = o.getLong("id")
+                if (id < 1) throw InvalidBackupException("Invalid item id $id")
                 if (!seen.add(id)) throw InvalidBackupException("Duplicate item id $id")
-                Item(id = id, title = o.getString("title"), createdAt = o.getLong("createdAt"))
+                val title = o.getString("title")
+                if (title.length > MAX_TITLE_CHARS) throw InvalidBackupException("Item title too long")
+                Item(id = id, title = title, createdAt = o.getLong("createdAt"))
             }
         } catch (e: JSONException) {
+            throw InvalidBackupException("Malformed backup file", e)
+        } catch (e: RuntimeException) {
             throw InvalidBackupException("Malformed backup file", e)
         }
     }
@@ -108,6 +138,10 @@ class BackupRepository @Inject constructor(
     companion object {
         const val FORMAT_NAME = "postpole-backup"
         const val FORMAT_VERSION = 1
+        const val MAX_IMPORT_BYTES = 10 * 1024 * 1024
+        const val MAX_TITLE_CHARS = 500
+        const val MAX_ITEMS = 100_000
+        private const val CHUNK_SIZE = 8192
         private val FORMULA_PREFIXES = charArrayOf('=', '+', '-', '@', '\t', '\r')
     }
 }
