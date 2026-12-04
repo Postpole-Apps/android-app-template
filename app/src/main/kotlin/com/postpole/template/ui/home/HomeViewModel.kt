@@ -15,6 +15,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/** One-shot events for the Home screen. */
+sealed interface HomeEvent {
+    data class Deleted(val item: Item) : HomeEvent
+}
+
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val dao: ItemDao,
@@ -29,6 +34,11 @@ class HomeViewModel @Inject constructor(
     /** Emits when the UI should show the Play In-App Review sheet. */
     val reviewRequests: Flow<Unit> = _reviewRequests.receiveAsFlow()
 
+    private val _events = Channel<HomeEvent>(Channel.BUFFERED)
+
+    /** One-shot UI events such as [HomeEvent.Deleted]. */
+    val events: Flow<HomeEvent> = _events.receiveAsFlow()
+
     fun addItem(title: String, now: Long = System.currentTimeMillis()) {
         val trimmed = title.trim()
         if (trimmed.isEmpty()) return
@@ -37,5 +47,18 @@ class HomeViewModel @Inject constructor(
             // Adding an item is the template's "positive action"; apps should call this from their own.
             if (review.recordPositiveAction()) _reviewRequests.trySend(Unit)
         }
+    }
+
+    /** Deletes the row and emits [HomeEvent.Deleted]. Not a positive action for the review policy. */
+    fun deleteItem(item: Item) {
+        viewModelScope.launch {
+            dao.delete(item)
+            _events.trySend(HomeEvent.Deleted(item))
+        }
+    }
+
+    /** Restores a deleted item with its original id and createdAt; no-op if the id already exists. */
+    fun undoDelete(item: Item) {
+        viewModelScope.launch { dao.insertIfAbsent(item) }
     }
 }

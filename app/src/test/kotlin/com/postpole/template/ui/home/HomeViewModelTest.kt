@@ -29,6 +29,12 @@ class HomeViewModelTest {
             state.value = listOf(item.copy(id = id)) + state.value
             return id
         }
+        override suspend fun insertIfAbsent(item: Item): Long {
+            if (state.value.any { it.id == item.id }) return -1
+            state.value = (state.value + item)
+                .sortedWith(compareByDescending<Item> { it.createdAt }.thenByDescending { it.id })
+            return item.id
+        }
         override suspend fun insertAll(items: List<Item>) {
             state.value = items + state.value
         }
@@ -78,5 +84,55 @@ class HomeViewModelTest {
         val vm = HomeViewModel(FakeDao(), FakeReview(prompt = true))
         vm.addItem("a")
         vm.reviewRequests.first()
+    }
+
+    @Test
+    fun deleteItem_removesRowAndEmitsDeleted() = runTest {
+        val dao = FakeDao()
+        val vm = HomeViewModel(dao, FakeReview())
+        val item = Item(id = 5, title = "a", createdAt = 10)
+        dao.state.value = listOf(item)
+        vm.deleteItem(item)
+        assertEquals(emptyList<Item>(), dao.state.value)
+        assertEquals(HomeEvent.Deleted(item), vm.events.first())
+    }
+
+    @Test
+    fun undoDelete_restoresIdAndCreatedAtInPlace() = runTest {
+        val dao = FakeDao()
+        val vm = HomeViewModel(dao, FakeReview())
+        val newer = Item(id = 3, title = "new", createdAt = 30)
+        val target = Item(id = 2, title = "mid", createdAt = 20)
+        val older = Item(id = 1, title = "old", createdAt = 10)
+        dao.state.value = listOf(newer, target, older)
+        vm.deleteItem(target)
+        vm.undoDelete(target)
+        assertEquals(listOf(newer, target, older), dao.state.value)
+    }
+
+    @Test
+    fun undoDelete_twiceOrWithExistingId_isNoOp() = runTest {
+        val dao = FakeDao()
+        val vm = HomeViewModel(dao, FakeReview())
+        val item = Item(id = 7, title = "a", createdAt = 1)
+        dao.state.value = listOf(item)
+        vm.deleteItem(item)
+        vm.undoDelete(item)
+        vm.undoDelete(item)
+        assertEquals(listOf(item), dao.state.value)
+        vm.undoDelete(item.copy(title = "other"))
+        assertEquals(listOf(item), dao.state.value)
+    }
+
+    @Test
+    fun deleteItem_doesNotRecordPositiveAction() = runTest {
+        val dao = FakeDao()
+        val review = FakeReview(prompt = true)
+        val vm = HomeViewModel(dao, review)
+        val item = Item(id = 1, title = "a", createdAt = 1)
+        dao.state.value = listOf(item)
+        vm.deleteItem(item)
+        vm.undoDelete(item)
+        assertEquals(0, review.actions)
     }
 }
