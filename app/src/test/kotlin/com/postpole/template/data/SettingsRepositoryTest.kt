@@ -4,6 +4,9 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -41,6 +44,47 @@ class SettingsRepositoryTest {
     private fun TestScope.newStore() = PreferenceDataStoreFactory.create(
         scope = CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
     ) { file }
+
+    /** Simulates an app restart: opens a store over [file] in its own scope, which the caller cancels to "kill" it. */
+    private fun openStore(scope: CoroutineScope) = PreferenceDataStoreFactory.create(scope = scope) { file }
+
+    @Test
+    fun defaultsOnFirstLaunch() = runTest {
+        val scope = CoroutineScope(Job())
+        val repo = SettingsRepository(openStore(scope))
+        assertEquals(ThemeMode.SYSTEM, repo.themeMode.first())
+        assertEquals(true, repo.dynamicColor.first())
+        assertEquals("USD", repo.defaultCurrency.first())
+        scope.cancel()
+    }
+
+    @Test
+    fun settingsSurviveRestart() = runTest {
+        val first = CoroutineScope(Job())
+        val repo1 = SettingsRepository(openStore(first))
+        repo1.setThemeMode(ThemeMode.DARK)
+        repo1.setDynamicColor(false)
+        assertTrue(repo1.setDefaultCurrency("INR"))
+        first.coroutineContext[Job]!!.cancelAndJoin()
+
+        val second = CoroutineScope(Job())
+        val repo2 = SettingsRepository(openStore(second))
+        assertEquals(ThemeMode.DARK, repo2.themeMode.first())
+        assertEquals(false, repo2.dynamicColor.first())
+        assertEquals("INR", repo2.defaultCurrency.first())
+        second.cancel()
+    }
+
+    @Test
+    fun unknownStoredThemeFallsBackToSystem() = runTest {
+        val first = CoroutineScope(Job())
+        openStore(first).edit { it[stringPreferencesKey("theme_mode")] = "SOLARIZED" }
+        first.coroutineContext[Job]!!.cancelAndJoin()
+
+        val second = CoroutineScope(Job())
+        assertEquals(ThemeMode.SYSTEM, SettingsRepository(openStore(second)).themeMode.first())
+        second.cancel()
+    }
 
     @Test
     fun lowercaseAndPaddedCodesAreNormalised() = runTest {
