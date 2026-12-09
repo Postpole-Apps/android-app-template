@@ -29,15 +29,15 @@ class SettingsRepository @Inject constructor(
     private val dataStore: DataStore<Preferences>,
 ) {
     /** Whether to use Material You dynamic colours (Android 12+). */
-    val dynamicColor: Flow<Boolean> = dataStore.data.map { it[DYNAMIC_COLOR] ?: true }
+    val dynamicColor: Flow<Boolean> = dataStore.data.map { it.safe(DYNAMIC_COLOR) ?: true }
 
     val themeMode: Flow<ThemeMode> = dataStore.data.map { prefs ->
-        prefs[THEME_MODE]?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: ThemeMode.SYSTEM
+        prefs.safe(THEME_MODE)?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: ThemeMode.SYSTEM
     }
 
     /** User's choice, or the device-locale currency until they pick one. */
     val defaultCurrency: Flow<String> = dataStore.data.map { prefs ->
-        prefs[DEFAULT_CURRENCY]?.takeIf { isValidCurrency(it) } ?: defaultCurrencyFor(Locale.getDefault())
+        prefs.safe(DEFAULT_CURRENCY)?.takeIf { isValidCurrency(it) } ?: defaultCurrencyFor(Locale.getDefault())
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
@@ -55,6 +55,10 @@ class SettingsRepository @Inject constructor(
         dataStore.edit { it[DEFAULT_CURRENCY] = normalized }
         return true
     }
+
+    /** Reads [key], treating a value stored under a different type (corrupt/renamed key) as unset. */
+    private inline fun <reified T : Any> Preferences.safe(key: Preferences.Key<T>): T? =
+        asMap()[key] as? T
 
     private fun isValidCurrency(code: String): Boolean =
         try {

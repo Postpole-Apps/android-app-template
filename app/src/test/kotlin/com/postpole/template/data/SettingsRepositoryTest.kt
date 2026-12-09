@@ -2,8 +2,10 @@ package com.postpole.template.data
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -78,6 +80,55 @@ class SettingsRepositoryTest {
     fun unsetValueEmitsLocaleDefault() = runTest {
         Locale.setDefault(Locale.JAPAN)
         assertEquals("JPY", SettingsRepository(newStore()).defaultCurrency.first())
+    }
+
+    /** Opens a fresh DataStore over the same file in its own scope; cancelling the scope simulates a process restart. */
+    private fun openStore(scope: CoroutineScope) = PreferenceDataStoreFactory.create(scope = scope) { file }
+
+    @Test
+    fun firstLaunchDefaults() = runTest {
+        val repo = SettingsRepository(newStore())
+        assertEquals(ThemeMode.SYSTEM, repo.themeMode.first())
+        assertTrue(repo.dynamicColor.first())
+        assertEquals("USD", repo.defaultCurrency.first())
+    }
+
+    @Test
+    fun settingsSurviveRestart() = runTest {
+        val firstScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+        val first = SettingsRepository(openStore(firstScope))
+        first.setThemeMode(ThemeMode.DARK)
+        first.setDynamicColor(false)
+        assertTrue(first.setDefaultCurrency("INR"))
+        firstScope.cancel()
+
+        val secondScope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
+        val second = SettingsRepository(openStore(secondScope))
+        assertEquals(ThemeMode.DARK, second.themeMode.first())
+        assertFalse(second.dynamicColor.first())
+        assertEquals("INR", second.defaultCurrency.first())
+        secondScope.cancel()
+    }
+
+    @Test
+    fun unknownThemeValueFallsBackToSystem() = runTest {
+        val store = newStore()
+        store.edit { it[stringPreferencesKey("theme_mode")] = "NEON" }
+        assertEquals(ThemeMode.SYSTEM, SettingsRepository(store).themeMode.first())
+    }
+
+    @Test
+    fun wrongTypeStoredValuesFallBackToDefaults() = runTest {
+        val store = newStore()
+        store.edit {
+            it[intPreferencesKey("theme_mode")] = 7
+            it[intPreferencesKey("dynamic_color")] = 3
+            it[intPreferencesKey("default_currency")] = 9
+        }
+        val repo = SettingsRepository(store)
+        assertEquals(ThemeMode.SYSTEM, repo.themeMode.first())
+        assertTrue(repo.dynamicColor.first())
+        assertEquals("USD", repo.defaultCurrency.first())
     }
 
     @Test
