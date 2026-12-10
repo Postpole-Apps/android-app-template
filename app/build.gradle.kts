@@ -64,6 +64,10 @@ android {
         // One-time in-app product id for the Pro unlock. Override with -PproProductId=... if needed.
         val proProductId = providers.gradleProperty("proProductId").getOrElse("lifetime_full_access")
         buildConfigField("String", "PRO_PRODUCT_ID", "\"$proProductId\"")
+
+        // Debug builds only: -PumpDebugEea=true makes UMP behave as if the device is in the EEA, so the
+        // consent form and the Settings "Privacy options" row can be tested. Always false in release.
+        buildConfigField("boolean", "UMP_DEBUG_EEA", "false")
     }
 
     signingConfigs {
@@ -78,6 +82,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "UMP_DEBUG_EEA", providers.gradleProperty("umpDebugEea").getOrElse("false"))
+        }
         release {
             if (signingComplete) signingConfig = signingConfigs.getByName("release")
             // Native symbols for Crashlytics / Play Console (no-op when the app has no native code).
@@ -125,6 +132,9 @@ if (file("google-services.json").exists()) {
         }
     }
 }
+
+// ManifestPermissionsTest reads the merged debug manifest.
+tasks.matching { it.name == "testDebugUnitTest" }.configureEach { dependsOn("processDebugManifest") }
 
 room {
     schemaDirectory("$projectDir/schemas")

@@ -56,7 +56,10 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenPro: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
+    privacyViewModel: PrivacyOptionsViewModel = hiltViewModel(),
 ) {
+    val privacyOptionsRequired by privacyViewModel.required.collectAsStateWithLifecycle()
+    val privacyUnavailable = stringResource(com.postpole.core.R.string.core_privacy_options_unavailable)
     val isPro by viewModel.isPro.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val dynamicColor by viewModel.dynamicColor.collectAsStateWithLifecycle()
@@ -84,6 +87,9 @@ fun SettingsScreen(
     val messages = rememberEventMessages()
     LaunchedEffect(viewModel) {
         viewModel.events.collect { snackbarHostState.showSnackbar(messages(it)) }
+    }
+    LaunchedEffect(privacyViewModel, snackbarHostState) {
+        privacyViewModel.events.collect { snackbarHostState.showSnackbar(privacyUnavailable) }
     }
 
     Scaffold(
@@ -157,6 +163,14 @@ fun SettingsScreen(
             HorizontalDivider()
 
             SectionHeader(R.string.settings_section_about)
+            // Only where UMP says the user must be able to change their ad consent choices.
+            if (privacyOptionsRequired) {
+                ListItem(
+                    headlineContent = { Text(stringResource(com.postpole.core.R.string.core_privacy_options)) },
+                    supportingContent = { Text(stringResource(com.postpole.core.R.string.core_privacy_options_summary)) },
+                    modifier = Modifier.clickable { context.findActivity()?.let(privacyViewModel::open) },
+                )
+            }
             ListItem(
                 headlineContent = { Text(stringResource(R.string.settings_version)) },
                 supportingContent = { Text(BuildConfig.VERSION_NAME) },
@@ -272,6 +286,12 @@ private fun ChoiceDialog(title: Int, onDismiss: () -> Unit, content: @Composable
         text = { Column { content() } },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+private tailrec fun Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 private fun Modifier.fillMaxWidthClickable(onClick: () -> Unit): Modifier =

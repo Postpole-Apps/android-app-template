@@ -2,9 +2,19 @@ package com.postpole.template.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.postpole.core.prompt.ActiveProPrompt
+import com.postpole.core.prompt.ProPromptConfigSource
+import com.postpole.core.prompt.ProPromptCoordinator
+import com.postpole.core.prompt.ProPromptDismissMethod
+import com.postpole.core.prompt.ProPromptPolicy
+import com.postpole.core.review.ReviewPrompter
 import com.postpole.template.data.Item
 import com.postpole.template.data.ItemDao
-import com.postpole.template.review.ReviewPrompter
+import com.postpole.template.prompt.HomeRestPoint
+import com.postpole.template.prompt.ITEMS_THRESHOLD
+import com.postpole.template.prompt.ProPrice
+import com.postpole.template.prompt.TemplateProTrigger
+import com.postpole.template.review.TemplateReviewTrigger
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -24,10 +34,20 @@ sealed interface HomeEvent {
 class HomeViewModel @Inject constructor(
     private val dao: ItemDao,
     private val review: ReviewPrompter,
+    private val policy: ProPromptPolicy,
+    private val coordinator: ProPromptCoordinator,
+    private val configSource: ProPromptConfigSource,
+    proPrice: ProPrice,
 ) : ViewModel() {
 
     val items: StateFlow<List<Item>> = dao.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The Pro card currently showing in Home's list header, or null. Held by the coordinator, so it survives rotation. */
+    val activePrompt: StateFlow<ActiveProPrompt?> = coordinator.active
+
+    /** The Play `formattedPrice`, null until loaded. */
+    val price: StateFlow<String?> = proPrice.flow
 
     private val _reviewRequests = Channel<Unit>(Channel.CONFLATED)
 
@@ -44,10 +64,33 @@ class HomeViewModel @Inject constructor(
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
             dao.insert(Item(title = trimmed, createdAt = now))
-            // Adding an item is the template's "positive action"; apps should call this from their own.
-            if (review.recordPositiveAction()) _reviewRequests.trySend(Unit)
+            // First, so the flag is set even if a later read throws. It is valid only in this session.
+            coordinator.markSaveCompleted()
+            policy.onSaved(earnsQuietSession = false)
+            val threshold = configSource.read(policy.app).thresholds.getValue(ITEMS_THRESHOLD.rcKey)
+            val qualified = dao.getAll().size >= threshold
+            if (qualified) policy.qualify(TemplateProTrigger.ITEMS_MILESTONE)
+            // A save that just earned a Pro prompt doesn't also ask for a review in the same session.
+            if (!qualified && review.requestIfEligible(TemplateReviewTrigger.ITEMS_SAVED)) {
+                _reviewRequests.trySend(Unit)
+            }
         }
     }
+
+    /**
+     * Call when Home is entered or re-entered (ON_RESUME). Shows the card only when a save completed earlier
+     * in this session; at launch and on plain navigation it does nothing.
+     */
+    fun onHomeRestPoint() {
+        viewModelScope.launch { coordinator.onRestPoint(HomeRestPoint) }
+    }
+
+    fun onPromptDismissed(prompt: ActiveProPrompt, method: ProPromptDismissMethod) {
+        viewModelScope.launch { coordinator.onDismissed(prompt, method) }
+    }
+
+    /** Logs the tap and returns the Pro screen `trigger` (`auto_items_milestone`). */
+    fun onPromptCta(prompt: ActiveProPrompt): String = coordinator.onCtaTapped(prompt)
 
     /** Deletes the row and emits [HomeEvent.Deleted]. Not a positive action for the review policy. */
     fun deleteItem(item: Item) {

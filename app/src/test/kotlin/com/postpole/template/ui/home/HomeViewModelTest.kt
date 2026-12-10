@@ -1,10 +1,25 @@
 package com.postpole.template.ui.home
 
+import com.postpole.core.analytics.CoreAnalytics
+import com.postpole.core.prompt.DAY_MS
+import com.postpole.core.prompt.InMemoryProPromptStateStore
+import com.postpole.core.prompt.ProAccess
+import com.postpole.core.prompt.ProPromptCoordinator
+import com.postpole.core.prompt.ProPromptPolicy
+import com.postpole.core.prompt.ProPromptState
+import com.postpole.core.prompt.ProPromptSurface
+import com.postpole.core.prompt.SESSION_GAP_MS
+import com.postpole.core.prompt.StaticProPromptConfig
+import com.postpole.core.review.ReviewTriggerDef
 import com.postpole.template.data.Item
 import com.postpole.template.data.ItemDao
+import com.postpole.template.prompt.ITEMS_THRESHOLD
+import com.postpole.template.prompt.ProPrice
+import com.postpole.template.prompt.TemplateProPromptConfig
+import com.postpole.template.prompt.TemplateProTrigger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import com.postpole.template.review.ReviewPrompter
+import com.postpole.core.review.ReviewPrompter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,8 +29,12 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
@@ -47,11 +66,41 @@ class HomeViewModelTest {
     }
 
     private class FakeReview(var prompt: Boolean = false) : ReviewPrompter {
-        var actions = 0
-        override suspend fun recordPositiveAction(): Boolean {
-            actions++
+        val requests = mutableListOf<ReviewTriggerDef>()
+        override suspend fun requestIfEligible(trigger: ReviewTriggerDef): Boolean {
+            requests += trigger
             return prompt
         }
+    }
+
+    private class RecordingAnalytics : CoreAnalytics {
+        val events = CopyOnWriteArrayList<Pair<String, Map<String, Any>>>()
+        override fun logEvent(name: String, params: Map<String, Any>) {
+            events += name to params
+        }
+        override fun recordNonFatal(throwable: Throwable) = Unit
+    }
+
+    /** A Home view model over a real policy and coordinator, driven by a fake clock. */
+    private class Rig(
+        session: Int = 2,
+        val dao: FakeDao = FakeDao(),
+        val review: FakeReview = FakeReview(),
+    ) {
+        var now = 100 * DAY_MS
+        val analytics = RecordingAnalytics()
+        val access = MutableStateFlow<ProAccess?>(ProAccess.FREE)
+        val policy = ProPromptPolicy(
+            clock = { now },
+            store = InMemoryProPromptStateStore(ProPromptState(sessionCount = session - 1, installedAt = now - 30 * DAY_MS)),
+            app = TemplateProPromptConfig,
+        )
+        val coordinator = ProPromptCoordinator(policy, StaticProPromptConfig, analytics, access)
+        val vm = HomeViewModel(dao, review, policy, coordinator, StaticProPromptConfig, ProPrice(MutableStateFlow(null)))
+
+        suspend fun start() = apply { policy.startSession() }
+
+        fun addItems(n: Int) = repeat(n) { vm.addItem("item $it", now = it.toLong()) }
     }
 
     @Before
@@ -62,77 +111,167 @@ class HomeViewModelTest {
 
     @Test
     fun addItem_trimsAndInserts() = runTest {
-        val dao = FakeDao()
-        val vm = HomeViewModel(dao, FakeReview())
-        vm.addItem("  hello  ", now = 42)
-        assertEquals(listOf("hello"), dao.state.value.map { it.title })
-        assertEquals(42L, dao.state.value.single().createdAt)
+        val r = Rig().start()
+        r.vm.addItem("  hello  ", now = 42)
+        assertEquals(listOf("hello"), r.dao.state.value.map { it.title })
+        assertEquals(42L, r.dao.state.value.single().createdAt)
     }
 
     @Test
     fun addItem_ignoresBlank() = runTest {
-        val dao = FakeDao()
-        val review = FakeReview()
-        val vm = HomeViewModel(dao, review)
-        vm.addItem("   ")
-        assertEquals(emptyList<Item>(), dao.state.value)
-        assertEquals(0, review.actions)
+        val r = Rig().start()
+        r.vm.addItem("   ")
+        assertEquals(emptyList<Item>(), r.dao.state.value)
+        assertEquals(0, r.review.requests.size)
+        assertEquals(false, r.coordinator.consumeSaveCompleted())
     }
 
     @Test
     fun addItem_requestsReviewWhenPolicyAllows() = runTest {
-        val vm = HomeViewModel(FakeDao(), FakeReview(prompt = true))
-        vm.addItem("a")
-        vm.reviewRequests.first()
+        val r = Rig(review = FakeReview(prompt = true)).start()
+        r.vm.addItem("a")
+        r.vm.reviewRequests.first()
+        assertEquals(listOf("items_saved"), r.review.requests.map { it.id })
     }
 
     @Test
     fun deleteItem_removesRowAndEmitsDeleted() = runTest {
-        val dao = FakeDao()
-        val vm = HomeViewModel(dao, FakeReview())
+        val r = Rig().start()
         val item = Item(id = 5, title = "a", createdAt = 10)
-        dao.state.value = listOf(item)
-        vm.deleteItem(item)
-        assertEquals(emptyList<Item>(), dao.state.value)
-        assertEquals(HomeEvent.Deleted(item), vm.events.first())
+        r.dao.state.value = listOf(item)
+        r.vm.deleteItem(item)
+        assertEquals(emptyList<Item>(), r.dao.state.value)
+        assertEquals(HomeEvent.Deleted(item), r.vm.events.first())
     }
 
     @Test
     fun undoDelete_restoresIdAndCreatedAtInPlace() = runTest {
-        val dao = FakeDao()
-        val vm = HomeViewModel(dao, FakeReview())
+        val r = Rig().start()
         val newer = Item(id = 3, title = "new", createdAt = 30)
         val target = Item(id = 2, title = "mid", createdAt = 20)
         val older = Item(id = 1, title = "old", createdAt = 10)
-        dao.state.value = listOf(newer, target, older)
-        vm.deleteItem(target)
-        vm.undoDelete(target)
-        assertEquals(listOf(newer, target, older), dao.state.value)
+        r.dao.state.value = listOf(newer, target, older)
+        r.vm.deleteItem(target)
+        r.vm.undoDelete(target)
+        assertEquals(listOf(newer, target, older), r.dao.state.value)
     }
 
     @Test
     fun undoDelete_twiceOrWithExistingId_isNoOp() = runTest {
-        val dao = FakeDao()
-        val vm = HomeViewModel(dao, FakeReview())
+        val r = Rig().start()
         val item = Item(id = 7, title = "a", createdAt = 1)
-        dao.state.value = listOf(item)
-        vm.deleteItem(item)
-        vm.undoDelete(item)
-        vm.undoDelete(item)
-        assertEquals(listOf(item), dao.state.value)
-        vm.undoDelete(item.copy(title = "other"))
-        assertEquals(listOf(item), dao.state.value)
+        r.dao.state.value = listOf(item)
+        r.vm.deleteItem(item)
+        r.vm.undoDelete(item)
+        r.vm.undoDelete(item)
+        assertEquals(listOf(item), r.dao.state.value)
+        r.vm.undoDelete(item.copy(title = "other"))
+        assertEquals(listOf(item), r.dao.state.value)
     }
 
     @Test
     fun deleteItem_doesNotRecordPositiveAction() = runTest {
-        val dao = FakeDao()
-        val review = FakeReview(prompt = true)
-        val vm = HomeViewModel(dao, review)
+        val r = Rig(review = FakeReview(prompt = true)).start()
         val item = Item(id = 1, title = "a", createdAt = 1)
-        dao.state.value = listOf(item)
-        vm.deleteItem(item)
-        vm.undoDelete(item)
-        assertEquals(0, review.actions)
+        r.dao.state.value = listOf(item)
+        r.vm.deleteItem(item)
+        r.vm.undoDelete(item)
+        assertEquals(0, r.review.requests.size)
+        assertEquals(false, r.coordinator.consumeSaveCompleted())
+    }
+
+    // ---- Pro prompt ----
+
+    @Test
+    fun itemsMilestone_returnToHomeAfterSave_showsCard() = runTest {
+        val r = Rig(session = 2).start()
+        r.addItems(ITEMS_THRESHOLD.default)
+        r.vm.onHomeRestPoint()
+        val prompt = r.vm.activePrompt.value
+        assertNotNull(prompt)
+        assertEquals(TemplateProTrigger.ITEMS_MILESTONE, prompt!!.trigger)
+        assertEquals(ProPromptSurface.CARD, prompt.surface)
+        assertEquals(
+            listOf("pro_prompt_shown" to mapOf("trigger" to "items_milestone", "surface" to "card")),
+            r.analytics.events.toList(),
+        )
+    }
+
+    @Test
+    fun itemsMilestone_belowThreshold_showsNothing() = runTest {
+        val r = Rig(session = 2).start()
+        r.addItems(ITEMS_THRESHOLD.default - 1)
+        r.vm.onHomeRestPoint()
+        assertNull(r.vm.activePrompt.value)
+        assertTrue(r.policy.current.pending.isEmpty())
+    }
+
+    @Test
+    fun coldStart_noCard() = runTest {
+        // Ten items already exist and the milestone is pending, but no save happened in this session.
+        val r = Rig(session = 3, dao = FakeDao().also { dao -> dao.state.value = List(12) { Item(it + 1L, "i$it", it.toLong()) } }).start()
+        r.policy.qualify(TemplateProTrigger.ITEMS_MILESTONE)
+        r.vm.onHomeRestPoint()
+        assertNull(r.vm.activePrompt.value)
+        assertTrue(r.analytics.events.isEmpty())
+    }
+
+    @Test
+    fun firstSession_noCard() = runTest {
+        val r = Rig(session = 1).start()
+        r.addItems(ITEMS_THRESHOLD.default)
+        r.vm.onHomeRestPoint()
+        assertNull(r.vm.activePrompt.value)
+    }
+
+    @Test
+    fun saveInEarlierSession_noCardOnFirstRestPointOfLaterSession() = runTest {
+        val r = Rig(session = 2).start()
+        r.addItems(ITEMS_THRESHOLD.default)
+        r.policy.onBackgrounded()
+        r.now += SESSION_GAP_MS
+        r.policy.onForegrounded()
+        r.vm.onHomeRestPoint()
+        assertNull(r.vm.activePrompt.value)
+        assertTrue(TemplateProTrigger.ITEMS_MILESTONE.id in r.policy.current.pending)
+    }
+
+    @Test
+    fun ctaOpensProWithAutoTrigger() = runTest {
+        val r = Rig(session = 2).start()
+        r.addItems(ITEMS_THRESHOLD.default)
+        r.vm.onHomeRestPoint()
+        val prompt = r.vm.activePrompt.value!!
+        assertEquals("auto_items_milestone", r.vm.onPromptCta(prompt))
+        assertEquals("pro_prompt_cta_tap", r.analytics.events.last().first)
+        assertNull(r.vm.activePrompt.value)
+    }
+
+    @Test
+    fun dismissingTheCard_clearsIt() = runTest {
+        val r = Rig(session = 2).start()
+        r.addItems(ITEMS_THRESHOLD.default)
+        r.vm.onHomeRestPoint()
+        r.vm.onPromptDismissed(r.vm.activePrompt.value!!, com.postpole.core.prompt.ProPromptDismissMethod.NOT_NOW)
+        assertNull(r.vm.activePrompt.value)
+        assertEquals(1, r.policy.current.cardDismissals[TemplateProTrigger.ITEMS_MILESTONE.id])
+    }
+
+    @Test
+    fun proOwner_neverSeesTheCard() = runTest {
+        val r = Rig(session = 2).start()
+        r.access.value = ProAccess.PRO_OWNER
+        r.addItems(ITEMS_THRESHOLD.default)
+        r.vm.onHomeRestPoint()
+        assertNull(r.vm.activePrompt.value)
+    }
+
+    @Test
+    fun saveThatQualifiesTheMilestone_doesNotAlsoAskForReview() = runTest {
+        val r = Rig(session = 2).start()
+        r.addItems(ITEMS_THRESHOLD.default - 1)
+        assertEquals(ITEMS_THRESHOLD.default - 1, r.review.requests.size)
+        r.addItems(1)
+        assertEquals(ITEMS_THRESHOLD.default - 1, r.review.requests.size)
     }
 }

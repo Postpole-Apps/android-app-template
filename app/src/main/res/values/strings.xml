@@ -27,6 +27,9 @@
     <string name="pro_active">Pro active</string>
     <string name="pro_locked">This feature is part of Pro.</string>
     <string name="upgrade_to_pro">Upgrade to Pro</string>
+    <string name="pro_auto_items_title">You\'re building a great list</string>
+    <string name="pro_auto_items_body">Pro unlocks every feature with a one-time purchase, %1$s. Your data stays on your device.</string>
+    <string name="pro_auto_items_body_no_price">Pro unlocks every feature with a one-time purchase. Your data stays on your device.</string>
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_section_data">Backup and export</string>
     <string name="settings_section_pro">Pro</string>

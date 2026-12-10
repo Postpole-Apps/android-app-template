@@ -3,7 +3,10 @@ package com.postpole.template.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.postpole.template.analytics.Analytics
+import com.postpole.core.prompt.ProPromptPolicy
 import com.postpole.template.analytics.AnalyticsEvents
+import com.postpole.template.analytics.AnalyticsParams
+import com.postpole.template.review.PaywallTracker
 import com.postpole.template.data.SettingsRepository
 import com.postpole.template.data.ThemeMode
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,13 +23,22 @@ data class ThemeState(val mode: ThemeMode = ThemeMode.SYSTEM, val dynamicColor: 
 class MainViewModel @Inject constructor(
     settings: SettingsRepository,
     private val analytics: Analytics,
+    private val policy: ProPromptPolicy,
+    private val paywall: PaywallTracker,
 ) : ViewModel() {
 
     val theme: StateFlow<ThemeState> = combine(settings.themeMode, settings.dynamicColor, ::ThemeState)
         .stateIn(viewModelScope, SharingStarted.Eagerly, ThemeState())
 
-    fun onScreen(route: String) {
+    /** [trigger] is the Pro screen's optional `auto_<trigger>` argument; it rides on `pro_screen_view`. */
+    fun onScreen(route: String, trigger: String? = null) {
         analytics.logScreenView(route)
-        if (route == Routes.PRO) analytics.logEvent(AnalyticsEvents.PRO_SCREEN_VIEW)
+        if (route == Routes.PRO) {
+            paywall.markViewed(policy.current.sessionCount)
+            analytics.logEvent(
+                AnalyticsEvents.PRO_SCREEN_VIEW,
+                if (trigger != null) mapOf(AnalyticsParams.TRIGGER to trigger) else emptyMap(),
+            )
+        }
     }
 }

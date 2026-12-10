@@ -6,7 +6,12 @@ import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
-import com.postpole.template.review.launchInAppReview
+import androidx.compose.foundation.layout.Column
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.postpole.core.prompt.ui.ProPromptCard
+import com.postpole.core.review.launchInAppReview
+import com.postpole.template.prompt.contentFor
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -51,11 +56,15 @@ import com.postpole.template.data.Item
 @Composable
 fun HomeScreen(
     onOpenSettings: () -> Unit,
-    onOpenPro: () -> Unit,
+    onOpenPro: (trigger: String?) -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
+    val prompt by viewModel.activePrompt.collectAsStateWithLifecycle()
+    val price by viewModel.price.collectAsStateWithLifecycle()
     val activity = LocalContext.current.findActivity()
+    // Home is a rest point: entering or re-entering it asks the coordinator, which only acts after a save.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onHomeRestPoint() }
     LaunchedEffect(viewModel, activity) {
         viewModel.reviewRequests.collect { activity?.let { launchInAppReview(it) } }
     }
@@ -86,8 +95,19 @@ fun HomeScreen(
         snackbarHostState = snackbarHostState,
         onDeleteItem = viewModel::deleteItem,
         onOpenSettings = onOpenSettings,
-        onOpenPro = onOpenPro,
+        onOpenPro = { onOpenPro(null) },
         onAddItem = viewModel::addItem,
+        promptCard = prompt?.let { active ->
+            {
+                ProPromptCard(
+                    content = contentFor(active.trigger),
+                    price = price,
+                    onSeePro = { onOpenPro(viewModel.onPromptCta(active)) },
+                    onDismiss = { viewModel.onPromptDismissed(active, it) },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        },
     )
 }
 
@@ -100,6 +120,7 @@ internal fun HomeContent(
     onAddItem: (String) -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onDeleteItem: (Item) -> Unit = {},
+    promptCard: (@Composable () -> Unit)? = null,
 ) {
     var showDialog by rememberSaveable { mutableStateOf(false) }
     Scaffold(
@@ -120,14 +141,19 @@ internal fun HomeContent(
         },
     ) { padding ->
         if (items.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.empty_items))
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                promptCard?.invoke()
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.empty_items))
+                }
             }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(bottom = 88.dp),
             ) {
+                // The card slot: a list header that scrolls with the list and never covers content.
+                if (promptCard != null) item(key = "pro_prompt_card") { promptCard() }
                 items(items, key = { it.id }) { item ->
                     ListItem(
                         headlineContent = { Text(item.title) },
