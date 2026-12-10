@@ -21,3 +21,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "template-app"
 include(":app")
+include(":core")
