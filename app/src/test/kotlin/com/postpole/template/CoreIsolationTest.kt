@@ -43,6 +43,12 @@ class CoreIsolationTest {
 
     @Test
     fun newAppScript_dryRun_leavesCoreUntouched() {
+        // In an app already created by new-app.sh (as in the CI new-app-script job) the template package is gone
+        // and the script correctly refuses to run again, so there is nothing to check.
+        assumeTrue(
+            "template package already renamed",
+            File(root, "app/src/main/kotlin/" + templatePackage.replace('.', '/')).isDirectory,
+        )
         val process = ProcessBuilder("bash", "scripts/new-app.sh", "--dry-run", "com.postpole.myapp", "My App")
             .directory(root)
             .redirectErrorStream(true)
