@@ -156,7 +156,16 @@ data class ProPromptState(
     val proPromptShownThisSession: Boolean = false,
     val interstitialShownThisSession: Boolean = false,
     val quietSession: Boolean = false,
-)
+) {
+    /** A copy with every session field reset: what a store keeps. */
+    fun persistedOnly() = copy(
+        sessionStartedAt = 0L,
+        lastBackgroundedAt = null,
+        proPromptShownThisSession = false,
+        interstitialShownThisSession = false,
+        quietSession = false,
+    )
+}
 
 interface ProPromptStateStore {
     /** Loads the persisted fields. Session fields come back at their defaults. */
@@ -169,7 +178,7 @@ interface ProPromptStateStore {
 class InMemoryProPromptStateStore(initial: ProPromptState = ProPromptState()) : ProPromptStateStore {
     private val ref = AtomicReference(initial)
     override suspend fun load(): ProPromptState = ref.get()
-    override suspend fun save(state: ProPromptState) = ref.set(state)
+    override suspend fun save(state: ProPromptState) = ref.set(state.persistedOnly())
 }
 
 /**

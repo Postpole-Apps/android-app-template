@@ -51,9 +51,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * (it should set its own semantics description).
  */
 data class ProPromptContent(
-    @StringRes val title: Int,
-    @StringRes val body: Int,
-    @StringRes val bodyNoPrice: Int,
+    @param:StringRes val title: Int,
+    @param:StringRes val body: Int,
+    @param:StringRes val bodyNoPrice: Int,
     val benefits: List<Int>,
     val preview: (@Composable () -> Unit)? = null,
 )
