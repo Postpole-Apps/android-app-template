@@ -15,6 +15,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.postpole.core.consent.ConsentManager
+import com.postpole.core.consent.buildConsentRequestParameters
 import com.postpole.template.analytics.Analytics
 import com.postpole.template.data.ThemeMode
 import com.postpole.template.ui.AppNavHost
@@ -29,6 +31,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     @Inject lateinit var analytics: Analytics
+    @Inject lateinit var consentManager: ConsentManager
 
     private lateinit var update: InAppUpdate
 
@@ -37,6 +40,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         update = InAppUpdate(this, onError = analytics::recordNonFatal)
         if (savedInstanceState == null) update.check()
+        // UMP consent. Never blocks the app; the form only appears where one is required.
+        consentManager.gatherConsent(
+            this,
+            buildConsentRequestParameters(this, debugGeographyEea = BuildConfig.DEBUG && BuildConfig.UMP_DEBUG_EEA),
+        )
         setContent {
             val theme by viewModel.theme.collectAsStateWithLifecycle()
             val updateReady by update.readyToInstall.collectAsStateWithLifecycle()
@@ -47,7 +55,7 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
             TemplateTheme(darkTheme = dark, dynamicColor = theme.dynamicColor) {
-                AppNavHost(onScreen = viewModel::onScreen)
+                AppNavHost(onScreen = { route, trigger -> viewModel.onScreen(route, trigger) })
                 if (updateReady && !dismissed) {
                     AlertDialog(
                         onDismissRequest = { dismissed = true },

@@ -1,0 +1,12 @@
+<resources>
+    <string name="core_pro_prompt_not_now">Not now</string>
+    <string name="core_pro_prompt_see_pro">See Pro</string>
+    <string name="core_pro_prompt_unlock_price">Unlock Pro · %1$s</string>
+    <string name="core_pro_prompt_unlock_no_price">Unlock Pro</string>
+    <string name="core_pro_prompt_close_sheet_cd">Close</string>
+    <string name="core_pro_prompt_close_card_cd">Dismiss Pro suggestion</string>
+    <string name="core_pro_prompt_benefit_cd">Included with Pro: %1$s</string>
+    <string name="core_privacy_options">Privacy options</string>
+    <string name="core_privacy_options_summary">Ad consent choices</string>
+    <string name="core_privacy_options_unavailable">Privacy options aren\'t available right now. Please try again later.</string>
+</resources>

@@ -8,8 +8,23 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.postpole.template.analytics.Analytics
 import com.postpole.template.analytics.createAnalytics
-import com.postpole.template.review.ReviewPolicy
-import com.postpole.template.review.ReviewPrompter
+import com.google.android.ump.UserMessagingPlatform
+import com.postpole.core.analytics.CoreAnalytics
+import com.postpole.core.consent.AdsInitializer
+import com.postpole.core.consent.ConsentManager
+import com.postpole.core.consent.UmpConsentForms
+import com.postpole.core.prompt.DataStoreProPromptStateStore
+import com.postpole.core.prompt.ProPromptAppConfig
+import com.postpole.core.prompt.ProPromptConfigSource
+import com.postpole.core.prompt.ProPromptCoordinator
+import com.postpole.core.prompt.ProPromptPolicy
+import com.postpole.core.prompt.createProPromptConfig
+import com.postpole.core.review.ReviewPolicy
+import com.postpole.core.review.ReviewPrompter
+import com.postpole.template.prompt.ProPrice
+import com.postpole.template.prompt.TemplateProPromptConfig
+import com.postpole.template.review.PaywallTracker
+import com.postpole.template.review.TemplateSessionInfo
 import com.postpole.template.billing.BillingGateway
 import com.postpole.template.billing.BillingRepository
 import com.postpole.template.billing.PlayBillingGateway
@@ -60,7 +75,70 @@ object AppModule {
     fun provideAnalytics(@ApplicationContext context: Context): Analytics = createAnalytics(context)
 
     @Provides
+    @Singleton
+    fun provideCoreAnalytics(analytics: Analytics): CoreAnalytics = analytics
+
+    @Provides
+    @Singleton
+    fun provideProPromptAppConfig(): ProPromptAppConfig = TemplateProPromptConfig
+
+    @Provides
+    @Singleton
+    fun provideProPromptPolicy(dataStore: DataStore<Preferences>, app: ProPromptAppConfig): ProPromptPolicy =
+        ProPromptPolicy(
+            clock = System::currentTimeMillis,
+            store = DataStoreProPromptStateStore(dataStore, app.triggers.map { it.id }),
+            app = app,
+        )
+
+    @Provides
+    @Singleton
+    fun provideProPromptConfigSource(@ApplicationContext context: Context): ProPromptConfigSource =
+        createProPromptConfig(context)
+
+    @Provides
+    @Singleton
+    fun provideProPromptCoordinator(
+        policy: ProPromptPolicy,
+        source: ProPromptConfigSource,
+        analytics: CoreAnalytics,
+        billing: BillingRepository,
+    ): ProPromptCoordinator = ProPromptCoordinator(policy, source, analytics, billing.access)
+
+    @Provides
+    fun provideProPrice(billing: BillingRepository): ProPrice = ProPrice(billing.price)
+
+    @Provides
+    @Singleton
+    fun providePaywallTracker(): PaywallTracker = PaywallTracker()
+
+    @Provides
+    @Singleton
+    fun provideReviewPolicy(
+        dataStore: DataStore<Preferences>,
+        policy: ProPromptPolicy,
+        paywall: PaywallTracker,
+        analytics: CoreAnalytics,
+    ): ReviewPolicy = ReviewPolicy(
+        dataStore = dataStore,
+        clock = System::currentTimeMillis,
+        sessionInfo = TemplateSessionInfo(policy, paywall),
+        analytics = analytics,
+    )
+
+    @Provides
     fun provideReviewPrompter(policy: ReviewPolicy): ReviewPrompter = policy
+
+    /** The template has no ads, so the initializer does nothing. An app with ads wraps the Mobile Ads SDK here. */
+    @Provides
+    @Singleton
+    fun provideConsentManager(@ApplicationContext context: Context, analytics: CoreAnalytics): ConsentManager =
+        ConsentManager(
+            info = UserMessagingPlatform.getConsentInformation(context),
+            forms = UmpConsentForms,
+            ads = AdsInitializer { },
+            analytics = analytics,
+        )
 
     @Provides
     @Singleton

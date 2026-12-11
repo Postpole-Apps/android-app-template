@@ -6,6 +6,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import com.postpole.core.prompt.ProAccess
 import com.postpole.template.analytics.Analytics
 import com.postpole.template.analytics.AnalyticsEvents
 import com.postpole.template.analytics.AnalyticsParams
@@ -49,6 +50,19 @@ class BillingRepository(
     val isPro: StateFlow<Boolean> = dataStore.data
         .map { it[IS_PRO] ?: false }
         .stateIn(scope, SharingStarted.Eagerly, false)
+
+    /**
+     * What the user owns, for the automatic Pro prompts. `null` until the cached entitlement has loaded,
+     * so a buyer is never treated as free while DataStore is still reading. The template has no
+     * `remove_ads` product; an app that has one maps it to [ProAccess.REMOVE_ADS] here.
+     */
+    val access: StateFlow<ProAccess?> = dataStore.data
+        .map { if (it[IS_PRO] == true) ProAccess.PRO_OWNER else ProAccess.FREE }
+        .stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** The Pro-screen trigger of the purchase in flight (e.g. `auto_items_milestone`), if any. */
+    @Volatile
+    private var purchaseTrigger: String? = null
 
     private val _price = MutableStateFlow<String?>(null)
 
@@ -114,10 +128,15 @@ class BillingRepository(
         if (started) scope.launch { refresh() }
     }
 
-    fun launchPurchase(activity: Activity): Boolean {
+    /** [trigger] is the Pro screen's `trigger` argument; it rides on `purchase_started` and `purchase`. */
+    fun launchPurchase(activity: Activity, trigger: String? = null): Boolean {
+        purchaseTrigger = trigger
         val launched = gateway.launchPurchase(activity)
         if (launched) {
-            analytics.logEvent(AnalyticsEvents.PURCHASE_STARTED)
+            analytics.logEvent(
+                AnalyticsEvents.PURCHASE_STARTED,
+                if (trigger != null) mapOf(AnalyticsParams.TRIGGER to trigger) else emptyMap(),
+            )
         } else {
             analytics.recordNonFatal(BillingException("Could not launch purchase flow"))
             _messages.trySend(BillingMessage.LAUNCH_FAILED)
@@ -157,7 +176,9 @@ class BillingRepository(
         when (source) {
             Source.PURCHASE_FLOW -> {
                 val product = loadedProduct
+                val trigger = purchaseTrigger
                 val params = buildMap<String, Any> {
+                    if (trigger != null) put(AnalyticsParams.TRIGGER, trigger)
                     if (product != null && product.priceMicros > 0 && product.currencyCode.isNotEmpty()) {
                         put(AnalyticsParams.VALUE, product.priceMicros / 1_000_000.0)
                         put(AnalyticsParams.CURRENCY, product.currencyCode)
