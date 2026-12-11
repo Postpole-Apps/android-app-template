@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.postpole.template.ui.home.clampToTitleLimit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -133,6 +134,18 @@ class BackupRoundTripTest {
         assertEquals(false, sourceSettings.dynamicColor.first())
         assertEquals("INR", sourceSettings.defaultCurrency.first())
         assertEquals(source.itemDao().getAll(), target.itemDao().getAll())
+    }
+
+    @Test
+    fun maxLengthTitleFromAddItemPath_roundTrips() = runBlocking {
+        val title = "x".repeat(BackupRepository.MAX_TITLE_CHARS)
+        // The same clamp HomeViewModel.addItem applies to an over-long title.
+        val stored = "x".repeat(600).trim().clampToTitleLimit()
+        assertEquals(title, stored)
+        source.itemDao().insert(Item(title = stored, createdAt = 1))
+
+        assertEquals(1, import(targetRepo, export()))
+        assertEquals(title, target.itemDao().getAll().single().title)
     }
 
     @Test

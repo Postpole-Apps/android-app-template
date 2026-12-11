@@ -8,6 +8,7 @@ import com.postpole.core.prompt.ProPromptCoordinator
 import com.postpole.core.prompt.ProPromptDismissMethod
 import com.postpole.core.prompt.ProPromptPolicy
 import com.postpole.core.review.ReviewPrompter
+import com.postpole.template.data.BackupRepository
 import com.postpole.template.data.Item
 import com.postpole.template.data.ItemDao
 import com.postpole.template.prompt.HomeRestPoint
@@ -24,6 +25,16 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+/**
+ * Cuts the string to [BackupRepository.MAX_TITLE_CHARS] UTF-16 chars (the unit the backup parser counts),
+ * never leaving half of a surrogate pair at the end.
+ */
+internal fun String.clampToTitleLimit(): String {
+    val max = BackupRepository.MAX_TITLE_CHARS
+    if (length <= max) return this
+    return substring(0, if (this[max - 1].isHighSurrogate()) max - 1 else max)
+}
 
 /** One-shot events for the Home screen. */
 sealed interface HomeEvent {
@@ -59,8 +70,13 @@ class HomeViewModel @Inject constructor(
     /** One-shot UI events such as [HomeEvent.Deleted]. */
     val events: Flow<HomeEvent> = _events.receiveAsFlow()
 
+    /**
+     * Saves a new item. The title is trimmed, then **truncated** to [BackupRepository.MAX_TITLE_CHARS] rather
+     * than rejected, so a save never silently fails and an exported backup always re-imports. Blank titles
+     * are ignored.
+     */
     fun addItem(title: String, now: Long = System.currentTimeMillis()) {
-        val trimmed = title.trim()
+        val trimmed = title.trim().clampToTitleLimit().trimEnd()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
             dao.insert(Item(title = trimmed, createdAt = now))

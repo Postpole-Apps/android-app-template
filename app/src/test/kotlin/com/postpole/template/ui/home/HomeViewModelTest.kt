@@ -11,6 +11,7 @@ import com.postpole.core.prompt.ProPromptSurface
 import com.postpole.core.prompt.SESSION_GAP_MS
 import com.postpole.core.prompt.StaticProPromptConfig
 import com.postpole.core.review.ReviewTriggerDef
+import com.postpole.template.data.BackupRepository
 import com.postpole.template.data.Item
 import com.postpole.template.data.ItemDao
 import com.postpole.template.prompt.ITEMS_THRESHOLD
@@ -124,6 +125,28 @@ class HomeViewModelTest {
         assertEquals(emptyList<Item>(), r.dao.state.value)
         assertEquals(0, r.review.requests.size)
         assertEquals(false, r.coordinator.consumeSaveCompleted())
+    }
+
+    @Test
+    fun addItem_truncatesOverLongTitle() = runTest {
+        val r = Rig().start()
+        r.vm.addItem("a".repeat(600))
+        assertEquals(BackupRepository.MAX_TITLE_CHARS, r.dao.state.value.single().title.length)
+    }
+
+    @Test
+    fun addItem_keepsMaxLengthTitleAsIs() = runTest {
+        val r = Rig().start()
+        val title = "b".repeat(BackupRepository.MAX_TITLE_CHARS)
+        r.vm.addItem(title)
+        assertEquals(title, r.dao.state.value.single().title)
+    }
+
+    @Test
+    fun addItem_doesNotSplitSurrogatePair() = runTest {
+        val r = Rig().start()
+        r.vm.addItem("a".repeat(BackupRepository.MAX_TITLE_CHARS - 1) + "😀")
+        assertEquals(BackupRepository.MAX_TITLE_CHARS - 1, r.dao.state.value.single().title.length)
     }
 
     @Test
