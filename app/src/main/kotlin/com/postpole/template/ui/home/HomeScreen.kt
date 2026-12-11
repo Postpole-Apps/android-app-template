@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.postpole.template.R
+import com.postpole.template.data.BackupRepository
 import com.postpole.template.data.Item
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -191,8 +192,11 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+/** The length counter appears once the title is within 50 characters of the limit. */
+private const val TITLE_COUNTER_THRESHOLD = BackupRepository.MAX_TITLE_CHARS - 50
+
 @Composable
-private fun AddItemDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+internal fun AddItemDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     var title by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -200,9 +204,14 @@ private fun AddItemDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
         text = {
             OutlinedTextField(
                 value = title,
-                onValueChange = { title = it },
+                onValueChange = { title = it.take(BackupRepository.MAX_TITLE_CHARS) },
                 label = { Text(stringResource(R.string.add_item_title_label)) },
                 singleLine = true,
+                supportingText = if (title.length >= TITLE_COUNTER_THRESHOLD) {
+                    { Text("${title.length}/${BackupRepository.MAX_TITLE_CHARS}") }
+                } else {
+                    null
+                },
             )
         },
         confirmButton = {

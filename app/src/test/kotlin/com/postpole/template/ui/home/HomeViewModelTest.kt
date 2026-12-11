@@ -127,6 +127,20 @@ class HomeViewModelTest {
     }
 
     @Test
+    fun addItem_truncatesOverLongTitleToMax() = runTest {
+        val r = Rig().start()
+        r.vm.addItem("a".repeat(600))
+        assertEquals(listOf("a".repeat(500)), r.dao.state.value.map { it.title })
+    }
+
+    @Test
+    fun addItem_keepsTitleAtExactlyMax() = runTest {
+        val r = Rig().start()
+        r.vm.addItem("b".repeat(500))
+        assertEquals(listOf("b".repeat(500)), r.dao.state.value.map { it.title })
+    }
+
+    @Test
     fun addItem_requestsReviewWhenPolicyAllows() = runTest {
         val r = Rig(review = FakeReview(prompt = true)).start()
         r.vm.addItem("a")
