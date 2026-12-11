@@ -3,12 +3,11 @@ package com.postpole.template
 import android.app.Application
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import com.postpole.core.prompt.ProPromptPolicy
+import com.postpole.core.safety.safeExceptionHandler
 import com.postpole.template.analytics.Analytics
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import com.postpole.template.analytics.AnalyticsEvents
@@ -29,7 +28,10 @@ class TemplateApp : Application() {
 
     // One at a time, in order, so session start / foreground / background never interleave.
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
+    // Lazy: the handler needs `analytics`, which Hilt injects in super.onCreate().
+    private val sessionScope by lazy {
+        CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1) + safeExceptionHandler(analytics))
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -57,19 +59,8 @@ class TemplateApp : Application() {
 
     private fun logLaunch() {
         analytics.logEvent(AnalyticsEvents.APP_OPEN)
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            var first = false
-            dataStore.edit {
-                if (it[LAUNCHED_BEFORE] != true) {
-                    first = true
-                    it[LAUNCHED_BEFORE] = true
-                }
-            }
-            if (first) analytics.logEvent(AnalyticsEvents.FIRST_LAUNCH)
+        CoroutineScope(SupervisorJob() + Dispatchers.Default + safeExceptionHandler(analytics)).launch {
+            logFirstLaunchIfNeeded(dataStore, analytics)
         }
-    }
-
-    private companion object {
-        val LAUNCHED_BEFORE = booleanPreferencesKey("launched_before")
     }
 }
