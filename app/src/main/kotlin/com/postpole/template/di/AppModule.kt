@@ -22,6 +22,7 @@ import com.postpole.core.prompt.createProPromptConfig
 import com.postpole.core.review.ReviewPolicy
 import com.postpole.core.review.ReviewPrompter
 import com.postpole.template.prompt.ProPrice
+import com.postpole.template.prompt.ProTriggers
 import com.postpole.template.prompt.TemplateProPromptConfig
 import com.postpole.template.review.PaywallTracker
 import com.postpole.template.review.TemplateSessionInfo
@@ -90,6 +91,14 @@ object AppModule {
             store = DataStoreProPromptStateStore(dataStore, app.triggers.map { it.id }),
             app = app,
         )
+
+    @Provides
+    @Singleton
+    fun provideProTriggers(
+        policy: ProPromptPolicy,
+        billing: BillingRepository,
+        analytics: CoreAnalytics,
+    ): ProTriggers = ProTriggers(policy::qualify, billing.access, analytics)
 
     @Provides
     @Singleton

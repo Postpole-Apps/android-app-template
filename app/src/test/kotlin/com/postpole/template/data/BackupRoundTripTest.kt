@@ -175,7 +175,12 @@ class BackupRoundTripTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         try {
             policy.startSession()
-            val vm = HomeViewModel(source.itemDao(), review, policy, coordinator, StaticProPromptConfig, ProPrice(MutableStateFlow(null)))
+            val proTriggers = com.postpole.template.prompt.ProTriggers(
+                policy::qualify,
+                MutableStateFlow<ProAccess?>(ProAccess.FREE),
+                analytics,
+            )
+            val vm = HomeViewModel(source.itemDao(), review, policy, coordinator, StaticProPromptConfig, proTriggers, ProPrice(MutableStateFlow(null)))
             // Over-long input is capped to the maximum, which the importer accepts.
             vm.addItem("x".repeat(BackupRepository.MAX_TITLE_CHARS + 100))
             withTimeout(10_000) { while (source.itemDao().getAll().isEmpty()) delay(10) }
