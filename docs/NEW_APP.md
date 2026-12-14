@@ -25,6 +25,16 @@ Tick every item before sending the app to Play review.
   - Data entered by the user stays on the device.
 - [ ] The privacy policy at `privacy_policy_url` says the same as the data safety form.
 
+## Screenshots
+
+Debug builds can fill the Home screen with 8 sample items. Install the debug build on a fresh install, then launch it with the `seed_demo` extra:
+
+```
+adb shell am start -n <applicationId>/.MainActivity --ez seed_demo true
+```
+
+It does nothing if the items table already has rows, so repeating it never duplicates data (clear app data to re-seed). The seeder (`DebugSeeder`) lives in `src/debug` and is not part of release builds; release only has a no-op `DebugSeedHook` stub.
+
 ## Pro prompts, consent and review
 
 The shared `:core` module (package `com.postpole.core`, not renamed by `scripts/new-app.sh`) holds the automatic Pro prompt policy, the sheet and card UI, UMP ads consent and the In-App Review rules. The app supplies triggers, thresholds, copy and product ids. The template wires one sample card trigger, `items_milestone`; see `app/.../prompt/TemplatePro.kt`, `di/AppModule.kt`, `HomeViewModel` and `HomeScreen`.

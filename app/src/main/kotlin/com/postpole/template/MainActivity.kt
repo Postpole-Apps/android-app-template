@@ -15,15 +15,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.postpole.core.consent.ConsentManager
 import com.postpole.core.consent.buildConsentRequestParameters
 import com.postpole.template.analytics.Analytics
+import com.postpole.template.data.ItemDao
 import com.postpole.template.data.ThemeMode
+import com.postpole.template.debug.DebugSeedHook
 import com.postpole.template.ui.AppNavHost
 import com.postpole.template.ui.MainViewModel
 import com.postpole.template.ui.theme.TemplateTheme
 import com.postpole.template.update.InAppUpdate
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -32,6 +36,7 @@ class MainActivity : ComponentActivity() {
 
     @Inject lateinit var analytics: Analytics
     @Inject lateinit var consentManager: ConsentManager
+    @Inject lateinit var itemDao: ItemDao
 
     private lateinit var update: InAppUpdate
 
@@ -39,7 +44,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         update = InAppUpdate(this, onError = analytics::recordNonFatal)
-        if (savedInstanceState == null) update.check()
+        if (savedInstanceState == null) {
+            update.check()
+            // Debug builds only seed demo data (no-op in release); see docs/NEW_APP.md "Screenshots".
+            lifecycleScope.launch { DebugSeedHook.onLaunch(intent, itemDao) }
+        }
         // UMP consent. Never blocks the app; the form only appears where one is required.
         consentManager.gatherConsent(
             this,
