@@ -1,133 +1,134 @@
 # Next 6 template issues
 
-Ordered by expected impact on installs, retention and Pro conversion. One issue = one branch = one PR to `main`.
+Six self-contained, ready-to-build issues. One issue = one branch `issue-<number>` = one PR to `main`.
 
 Scope notes:
-- Based on `main` after #9 (`:core`) and the closed work (billing, backup, a11y, safe launch, delete/undo, settings tests, Pro prompt).
-- None of these change the Room schema, backup format, billing or permissions, so nothing is flagged.
-- The issue list could not be queried while writing this. Check that none of these is already open before starting one.
-- Every spec's acceptance criteria include: `./gradlew assembleDebug testDebugUnitTest lint` is green, with the summary pasted in the PR body.
+- Not duplicates of open #41 (`:core` store/consent restart tests), #42 (SafeLaunch tests), #43 (200% font layouts), #44 (backup restore validation) or #51 (Settings UI tests).
+- Every issue below shares these rules, repeated in each **Do not touch** section: no `versionCode`/`versionName` changes, no `.github/workflows` changes, no secrets, one PR from up-to-date `main` with `Closes #<issue>`, no stacking on other branches.
+- The only data message in any copy is "your data is stored on your device". No connectivity claims.
 
 ---
 
-## 1. Crash-safe app start and session scopes (crash-safety)
+## 1. Store-readiness check for placeholder config (store readiness)
 
-**Problem.** `TemplateApp.logLaunch()` launches on a `CoroutineScope(SupervisorJob() + Dispatchers.Default)` with no exception handler and calls `dataStore.edit` inside it. A DataStore `IOException` (full disk, corrupt file) is an uncaught coroutine exception and kills the app on every cold start. The same applies to the `sessionScope` calls into `ProPromptPolicy`. A crash at start costs installs and ratings before the user sees anything.
+**Problem.** `app_config.xml` ships `privacy_policy_url = https://example.com/privacy` and `support_email = support@example.com`. A new app can reach Play review with these placeholders, which gets the listing rejected (invalid privacy policy). Nothing flags it.
 
 **Exact behaviour.**
-- Add a small helper in `:core` (for example `core/.../safety/SafeScope.kt`) that builds a `CoroutineExceptionHandler`. It calls `CoreAnalytics.recordNonFatal(throwable)` and swallows the error.
-- Use it for both scopes in `TemplateApp`. Wrap the `dataStore.edit` in `logLaunch` so a failure skips only the `first_launch` event.
-- `CancellationException` is never reported or swallowed.
-- With no failure, behaviour is unchanged: `app_open` once per start, `first_launch` once per install.
+- Add a JVM unit test that reads `privacy_policy_url` and `support_email` and checks they are well formed (`https` URL with a host; email with one `@`).
+- Placeholders (`example.com`) are allowed in the template itself but the test reports a clear message when run with `-PstoreReady=true`, which fails on any `example.com` value. Default runs stay green.
+- Document the flag in `docs/NEW_APP.md` under a "Before you publish" checklist that also lists the data-safety notes: GA4 and Crashlytics collect usage and crash data, Ad ID is collected, data entered by the user stays on the device.
 
 **Acceptance criteria.**
-- A failing DataStore write or a throwing `ProPromptPolicy` call on startup does not crash and records one non-fatal.
-- `first_launch` and `app_open` behave as before on the happy path.
+- Default `testDebugUnitTest` passes on the bare template.
+- With `-PstoreReady=true` the test fails while placeholders remain, and passes with real values.
+- The checklist is in `docs/NEW_APP.md`.
 - `./gradlew assembleDebug testDebugUnitTest lint` is green.
 
-**Tests.**
-- `:core` unit test for the handler: reports a normal exception once, ignores `CancellationException`.
-- Unit test (fake `Analytics`, throwing DataStore): the launch logic does not propagate the error and still logs `app_open`.
+**Tests.** `AppConfigTest` for URL and email validation, including a malformed URL (`http://`, no host) and an email without `@`.
 
-**Do not touch.** Room schema, `PlayBillingGateway`/`BillingRepository`, manifest/permissions, `versionCode`/`versionName`, workflows, `google-services.json`.
+**Do not touch.** `versionCode`/`versionName`, `.github/workflows`, secrets, manifest and permissions, AD_ID settings. One PR, no stacking.
 
 ---
 
-## 2. Cap item title length in the add dialog (data-loss polish)
+## 2. Screenshot-ready debug seed data (store readiness)
 
-**Problem.** `BackupRepository.parse` rejects titles over `MAX_TITLE_CHARS` (500) with "Item title too long", but `AddItemDialog` and `HomeViewModel.addItem` only check for blank. A user can save a longer title, export it, then fail to restore their own backup. Losing a backup is the worst retention event for an app that stores data on the device.
+**Problem.** Store screenshots need a Home screen with realistic items, but a fresh install is empty and each app author inserts rows by hand.
 
 **Exact behaviour.**
-- `HomeViewModel.addItem` truncates after trimming (preferred) or rejects over-long input. Document the choice in the KDoc. Reuse `BackupRepository.MAX_TITLE_CHARS`, not a second constant.
-- `AddItemDialog` ignores input past the limit and shows a counter only when near it.
-- No change to the backup format, parsing or limits.
+- In `debug` source set only, add a `DebugSeeder` that inserts 8 sample items when launched with the intent extra `seed_demo=true` (`adb shell am start -n <id>/.MainActivity --ez seed_demo true`).
+- It does nothing if the table already has rows, and never exists in release builds (source set `src/debug`).
+- Document the command in `docs/NEW_APP.md` under "Screenshots".
 
 **Acceptance criteria.**
-- No item can be created whose title makes a JSON export fail to re-import.
-- Existing items are untouched.
+- Release build contains no seeder class.
+- Seeding twice does not duplicate rows.
+- Titles stay under the 500-character limit (`BackupRepository.MAX_TITLE_CHARS`).
 - `./gradlew assembleDebug testDebugUnitTest lint` is green.
 
-**Tests.**
-- `HomeViewModelTest`: a 600-character title is stored as at most 500 characters, a 500-character title is stored as is, a blank title is still ignored.
-- `BackupRoundTripTest`: an item added through the view model at maximum length round-trips through export then import.
-- Compose test: the dialog field does not grow past the limit.
+**Tests.** Robolectric test with an in-memory Room database: empty table gets 8 rows, a second call adds none, existing user data is untouched.
 
-**Do not touch.** `FORMAT_VERSION`, JSON/CSV layout, `Item` entity and Room schema, billing, permissions.
+**Do not touch.** Room schema and `app/schemas`, backup format, manifest and permissions, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
 
 ---
 
-## 3. Settings screen UI tests (test coverage)
+## 3. Pro trigger plumbing: one place to qualify a Pro prompt trigger (Pro/premium)
 
-**Problem.** `HomeScreen` and `ProGate` have Robolectric Compose tests and `SettingsViewModel` is covered, but `SettingsScreen` has no UI test. It holds the import confirmation (destructive: replaces all data), the theme and currency dialogs, the Pro and Restore rows, and the privacy options row. A regression here ships unnoticed to every app made from the template.
-
-**Exact behaviour.** Tests only. If needed, extract a state-driven `SettingsContent` from `SettingsScreen` to test without Hilt, as `HomeContent` is split from `HomeScreen`. No visible change.
-
-**Acceptance criteria.**
-- Tests cover: the theme dialog selects a mode and closes; import shows the confirmation and Cancel leaves data unchanged; the confirmation survives rotation (`pendingImport` is saved); "Upgrade to Pro" shows when not Pro and "Pro active" when Pro; the privacy options row shows only when required; clickable rows have a 48dp minimum touch target.
-- `./gradlew assembleDebug testDebugUnitTest lint` is green.
-
-**Tests.** Robolectric + Compose tests in `app/src/test/.../ui/settings/SettingsScreenTest.kt`, set up like `HomeScreenAccessibilityTest`.
-
-**Do not touch.** Production behaviour, strings, billing, backup code, permissions, workflows.
-
----
-
-## 4. Move crash-safe launch helpers into `:core` (shared building block)
-
-**Problem.** `launchSafely`, `launchSafelyOrToast` and `startExternalActivity` live in `app/.../util/SafeLaunch.kt`. Every new app needs them, but `:core` (which already owns consent, review and the Pro prompt) does not, so apps that diverge from the template re-implement them or miss later fixes.
+**Problem.** `HomeViewModel.addItem` already calls `ProPromptPolicy.qualify(TemplateProTrigger.ITEMS_MILESTONE)` inline, once the item count reaches the `ITEMS_THRESHOLD` remote-config value (default 10, range 5-25). There is no shared, tested seam in `app` for this, so each app wires triggers differently, and a throwing `qualify` call inside `viewModelScope.launch` can crash the app.
 
 **Exact behaviour.**
-- Move the three functions to `:core` (package `com.postpole.core.util`). Add the `no_app_to_handle` string to `core/src/main/res/values/strings.xml`, with no duplicate in the app.
-- Update call sites (`SettingsScreen` and any others).
-- Behaviour is identical: `ActivityNotFoundException` and `SecurityException` become a failure result, and the toast shows only when nothing can handle the request.
-- `CoreIsolationTest` keeps passing (`:core` must not depend on `app`).
+- Add `ProTriggers` in `app` (Hilt singleton) with `suspend fun qualify(trigger: ProPromptTriggerDef)` that forwards to `ProPromptPolicy.qualify`, skips when the user is already Pro (`ProAccess.PRO_OWNER`), and catches non-cancellation exceptions, recording a non-fatal through `Analytics`.
+- Replace the inline `policy.qualify(...)` call in `HomeViewModel` with `ProTriggers`, keeping the existing `ITEMS_THRESHOLD` rule (the only template trigger; apps add more).
+- Document in `docs/NEW_APP.md` how to add a trigger.
 
 **Acceptance criteria.**
-- No `SafeLaunch.kt` left in `app`. The `:core` README documents the helpers.
-- The `new-app.sh` dry run still produces a building app.
+- No call when Pro is active; one forward per milestone; a throwing policy does not crash and records one non-fatal.
+- `CancellationException` is rethrown.
+- No change to existing event names or to the policy's rules.
 - `./gradlew assembleDebug testDebugUnitTest lint` is green.
 
-**Tests.** Move `SafeLaunchTest` to `:core` with all its cases (success, `ActivityNotFoundException`, `SecurityException`, toast only on failure).
+**Tests.** Unit tests with fakes: Pro user skipped, non-Pro forwarded once, throwing policy handled, cancellation propagates; `HomeViewModelTest` for the threshold case.
 
-**Do not touch.** Manifest and permissions, billing, Room, `new-app.sh` beyond what the move strictly needs, versions, workflows.
+**Do not touch.** `PlayBillingGateway`, `BillingRepository` logic, Billing Library version, product IDs, `:core` prompt rules, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
 
 ---
 
-## 5. Share and rate rows in Settings (installs, ratings)
+## 4. Ads/consent safety: no ad or tracking call before consent is resolved (ads/consent plumbing)
 
-**Problem.** The only growth levers in the template are the in-app review prompt and word of mouth, yet Settings has no way to rate or share. Users who like the app but were never prompted have nowhere to go.
+**Problem.** The template includes UMP consent in `:core`, but nothing guards future ad code. An app that adds ads and initializes the SDK before consent is known risks a policy violation. The guard should exist before any app adds ads.
 
-**Exact behaviour.** In the About section of `SettingsScreen` add two rows:
-- "Rate this app" opens `market://details?id=<applicationId>`, falling back to `https://play.google.com/store/apps/details?id=<applicationId>`.
-- "Share this app" opens the system share sheet with the app name and the Play Store link.
-- Both go through `startExternalActivity` (its `:core` version after item 4), so a missing handler shows the toast and never crashes.
-- Log `rate_app_tap` and `share_app_tap` through the existing `Analytics` wrapper, with the names added to `AnalyticsEvents`.
-- Strings are localizable resources. Copy makes no connectivity claims.
+**Exact behaviour.**
+- Add `AdsGate` in `:core` exposing `canRequestAds: StateFlow<Boolean>`, true only after the consent flow reports `canRequestAds()`. It defaults to false, and false if the consent callback fails or never arrives.
+- Add a short "Adding ads safely" section to `docs/NEW_APP.md`: initialize the ads SDK only when `canRequestAds` is true; the privacy options row stays reachable.
+- No ads SDK is added to the template and no dependency changes.
 
 **Acceptance criteria.**
-- Both rows are visible, have 48dp touch targets, and never crash on a device with no Play Store or share target.
-- No new permission. If a manifest `<queries>` entry would be needed, stop and comment on the issue.
+- Default is false; becomes true only on a positive consent result; stays false on error or timeout.
+- `:core` still has no dependency on `app` (`CoreIsolationTest` passes).
+- AD_ID permission and Ad ID collection stay ON; no `tools:node="remove"` is added.
 - `./gradlew assembleDebug testDebugUnitTest lint` is green.
 
-**Tests.**
-- Unit test for the intent builders (market first, https fallback, share text).
-- Compose test: tapping each row fires its callback and logs the event with a fake `Analytics`.
-- `ManifestPermissionsTest` still passes.
+**Tests.** `:core` unit tests with a fake consent source: not-required-yet, granted, denied, error, and callback never fired. `ManifestPermissionsTest` still passes.
 
-**Do not touch.** Permissions, billing, the review policy in `:core`, Room, versions, workflows.
+**Do not touch.** AD_ID permission and Ad ID collection, manifest permissions, billing, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
 
 ---
 
-## 6. Pro screen and purchase-state UI tests (Pro conversion, test coverage)
+## 5. Crash-safe ViewModel actions: Home add/delete/undo and Settings export/import (crash-safety)
 
-**Problem.** Pro conversion depends on `ProScreen` behaving correctly in every billing state: loading, price available, price unavailable, already Pro, pending, error. `BillingRepositoryTest` covers the repository, but the screen and `ProViewModel` lack UI-level coverage, so a wording, button-state or error-handling change can silently break the only revenue path.
+**Problem.** `HomeViewModel` and `SettingsViewModel` call Room and the backup repository inside `viewModelScope.launch`. A database or I/O exception there is uncaught and crashes the app. The app start path is already safe (#47), but user actions are not.
 
-**Exact behaviour.** Tests, plus (only if required) a split of `ProScreen` into a stateless `ProContent`, as with `HomeContent`. No visible change and no change to billing logic.
+**Exact behaviour.**
+- Wrap Room and backup calls in the ViewModels so non-cancellation exceptions are recorded as a non-fatal through `Analytics` and surfaced as a one-shot UI message ("Something went wrong. Please try again.") as a localizable string.
+- `CancellationException` is never swallowed.
+- Success paths and existing messages stay unchanged.
 
 **Acceptance criteria.**
-- Tests cover: the buy button is disabled while loading or with no price, and shows the localized price when available; the Pro-active state hides the buy button; an error message is shown and the button is usable again; Restore calls the restore action; the buy button has a 48dp minimum touch target and text or a content description for TalkBack.
+- A throwing DAO or backup repository does not crash; one non-fatal is recorded and the message state is set once.
+- The message is consumed after being shown and does not reappear after rotation.
 - `./gradlew assembleDebug testDebugUnitTest lint` is green.
 
-**Tests.** `ProScreenTest` (Robolectric + Compose) and `ProViewModelTest` with a fake `BillingGateway`, modelled on `ProGateTest` and `BillingRepositoryTest`.
+**Tests.** `HomeViewModelTest` and `SettingsViewModelTest` with throwing fakes: no crash, one non-fatal, message set then cleared; a cancellation test.
 
-**Do not touch.** `PlayBillingGateway`, `BillingRepository` logic, Billing Library version, product IDs, offer tokens, permissions, Room, workflows.
+**Do not touch.** Room schema, backup format and its validation (see open #44), `PlayBillingGateway`/`BillingRepository`, permissions, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
+
+---
+
+## 6. Accessibility: semantics for the Home list and Pro screen (accessibility)
+
+**Problem.** `HomeScreenAccessibilityTest` covers parts of Home, but list rows, the delete/undo flow and the Pro screen have no TalkBack-focused checks. Unlabelled icons and missing state descriptions make the app unusable for screen reader users and risk Play pre-launch report warnings. Large font layouts are a separate issue (#43) and out of scope here.
+
+**Exact behaviour.**
+- Every icon button on Home and Pro has a localized `contentDescription` that names the action and, for list rows, the item (for example "Delete <title>").
+- The undo snackbar is announced (live region or default snackbar semantics) and its action is reachable.
+- Section headings in Settings and Pro are marked `heading()`.
+- Decorative icons use `contentDescription = null`.
+- No visual change.
+
+**Acceptance criteria.**
+- No clickable element on Home or Pro lacks a label or text.
+- Touch targets are at least 48dp.
+- `./gradlew assembleDebug testDebugUnitTest lint` is green, with no new lint accessibility warnings.
+
+**Tests.** Robolectric Compose tests extending `HomeScreenAccessibilityTest` style: all clickable nodes have a label, the delete action names the item, headings are exposed, and touch targets are at least 48dp.
+
+**Do not touch.** Behaviour and business logic, billing, Room, backup, permissions, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
