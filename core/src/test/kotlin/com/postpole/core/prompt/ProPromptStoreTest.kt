@@ -61,6 +61,27 @@ class ProPromptStoreTest {
         assertEquals(ProPromptState(sessionCount = 1), loaded)
     }
 
+    @Test fun repeatedRestarts_keepAccumulatingState() {
+        val file = File(tmp.root, "e.preferences_pb")
+        repeat(3) { run ->
+            withStore(file) { store, _ ->
+                val loaded = store.load()
+                assertEquals(run, loaded.sessionCount)
+                store.save(loaded.copy(sessionCount = loaded.sessionCount + 1, installedAt = 42L))
+            }
+        }
+        val loaded = withStore(file) { store, _ -> store.load() }
+        assertEquals(3, loaded.sessionCount)
+        assertEquals(42L, loaded.installedAt)
+    }
+
+    @Test fun clearedOptionalFields_stayClearedAfterRestart() {
+        val file = File(tmp.root, "f.preferences_pb")
+        withStore(file) { store, _ -> store.save(ProPromptState(lastSheetShownAt = 5L, lastHardGateAt = 6L, pending = mapOf("service_logged" to PendingProPrompt("service_logged", 7L)))) }
+        withStore(file) { store, _ -> store.save(store.load().copy(lastSheetShownAt = null, lastHardGateAt = null, pending = emptyMap())) }
+        assertEquals(ProPromptState(), withStore(file) { store, _ -> store.load() })
+    }
+
     @Test fun emptyStore_loadsDefaults() {
         assertEquals(ProPromptState(), withStore(File(tmp.root, "c.preferences_pb")) { s, _ -> s.load() })
     }
