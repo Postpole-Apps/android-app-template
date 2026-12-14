@@ -162,6 +162,52 @@ class ConsentManagerTest {
         assertEquals(1, info.updateCalls)
     }
 
+    @Test fun umpCallbackNeverArrives_laterGatherProceedsAfterTimeout() {
+        var now = 1_000L
+        info.respondToUpdate = false
+        val m = ConsentManager(info.info, forms, { initRatings += it }, analytics, { now })
+        m.gatherConsent(activity, params)
+        now += ConsentManager.GATHER_TIMEOUT_MS - 1
+        m.gatherConsent(activity, params)
+        assertEquals("still within the timeout", 1, info.updateCalls)
+
+        now += 1
+        info.respondToUpdate = true
+        m.gatherConsent(activity, params)
+        assertEquals(2, info.updateCalls)
+        assertEquals(1, forms.formCalls)
+        assertEquals(1, initRatings.size)
+    }
+
+    @Test fun abandonedGather_lateCallbackDoesNotUnblockTheNewOne() {
+        var now = 0L
+        var staleSuccess: ConsentInformation.OnConsentInfoUpdateSuccessListener? = null
+        val proxyInfo = Proxy.newProxyInstance(
+            ConsentInformation::class.java.classLoader,
+            arrayOf(ConsentInformation::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "requestConsentInfoUpdate" -> {
+                    info.updateCalls++
+                    if (staleSuccess == null) staleSuccess = args[2] as ConsentInformation.OnConsentInfoUpdateSuccessListener
+                    null
+                }
+                else -> when (method.returnType) {
+                    java.lang.Boolean.TYPE -> false
+                    java.lang.Integer.TYPE -> 0
+                    else -> null
+                }
+            }
+        } as ConsentInformation
+        val m = ConsentManager(proxyInfo, forms, { initRatings += it }, analytics, { now })
+        m.gatherConsent(activity, params)
+        now += ConsentManager.GATHER_TIMEOUT_MS
+        m.gatherConsent(activity, params) // second attempt, also pending
+        staleSuccess!!.onConsentInfoUpdateSuccess() // first attempt finally answers
+        m.gatherConsent(activity, params)
+        assertEquals("second attempt is still in flight", 2, info.updateCalls)
+    }
+
     @Test fun privacyOptionsRequired_followsConsentInformation() {
         val m = manager()
         assertFalse(m.privacyOptionsRequired.value)

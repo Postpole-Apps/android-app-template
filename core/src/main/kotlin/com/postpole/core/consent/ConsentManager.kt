@@ -54,10 +54,13 @@ class ConsentManager(
     private val forms: ConsentForms,
     private val ads: AdsInitializer,
     private val analytics: CoreAnalytics,
+    private val clock: () -> Long = System::currentTimeMillis,
     private val maxContentRating: () -> String = { "PG" },
 ) {
     private val adsInitialized = AtomicBoolean(false)
-    private val gathering = AtomicBoolean(false)
+    private val lock = Any()
+    private var gatherStartedAt: Long? = null
+    private var generation = 0
     private val _privacyOptionsRequired = MutableStateFlow(false)
     private val _events = Channel<ConsentEvent>(Channel.BUFFERED)
 
@@ -72,7 +75,14 @@ class ConsentManager(
     fun gatherConsent(activity: Activity, params: ConsentRequestParameters) {
         // Consent from an earlier session may already allow ads.
         sync()
-        if (!gathering.compareAndSet(false, true)) return
+        // A gather whose UMP callback never arrives is abandoned after GATHER_TIMEOUT_MS, so it
+        // cannot block later calls for the rest of the process. Its late callback is then ignored.
+        val attempt = synchronized(lock) {
+            val started = gatherStartedAt
+            if (started != null && clock() - started < GATHER_TIMEOUT_MS) return
+            gatherStartedAt = clock()
+            ++generation
+        }
         try {
             info.requestConsentInfoUpdate(
                 activity,
@@ -81,18 +91,22 @@ class ConsentManager(
                     forms.loadAndShowIfRequired(activity) { error ->
                         if (error != null) analytics.recordNonFatal(error)
                         sync()
-                        gathering.set(false)
+                        finish(attempt)
                     }
                 },
                 { error ->
                     analytics.recordNonFatal(ConsentException(error.errorCode, error.message))
-                    gathering.set(false)
+                    finish(attempt)
                 },
             )
         } catch (t: Throwable) {
-            gathering.set(false)
+            finish(attempt)
             analytics.recordNonFatal(t)
         }
+    }
+
+    private fun finish(attempt: Int) = synchronized(lock) {
+        if (generation == attempt) gatherStartedAt = null
     }
 
     /** Re-reads the consent state (e.g. after returning from the privacy options form). */
@@ -106,6 +120,11 @@ class ConsentManager(
             }
             sync()
         }
+    }
+
+    companion object {
+        /** How long a gather may stay pending before a later call is allowed to start a new one. */
+        const val GATHER_TIMEOUT_MS = 30_000L
     }
 
     private fun sync() {
