@@ -133,6 +133,11 @@ if (file("google-services.json").exists()) {
     }
 }
 
+// AppConfigTest fails on placeholder values in app_config.xml when run with -PstoreReady=true.
+tasks.withType<Test>().configureEach {
+    systemProperty("storeReady", providers.gradleProperty("storeReady").getOrElse("false"))
+}
+
 // ManifestPermissionsTest reads the merged debug manifest.
 tasks.matching { it.name == "testDebugUnitTest" }.configureEach { dependsOn("processDebugManifest") }
 

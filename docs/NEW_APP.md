@@ -13,6 +13,18 @@
 7. **Workflows.** Copy `ci-templates/ci.yml` and `ci-templates/release.yml` to `.github/workflows/`. Bump `versionCode` before each Play upload. Pushes to `main` build a signed AAB artifact; run **Release** manually with `upload_to_internal_track` to upload a draft to the internal track.
 8. **Verify:** `./gradlew assembleDebug testDebugUnitTest lint`.
 
+## Before you publish
+
+Tick every item before sending the app to Play review.
+
+- [ ] **Replace the placeholders** in `app/src/main/res/values/app_config.xml` (`privacy_policy_url`, `support_email`). A placeholder privacy policy URL gets the listing rejected.
+- [ ] **Run the store-readiness check:** `./gradlew testDebugUnitTest -PstoreReady=true`. `AppConfigTest` always checks that the URL is `https` with a host and the email has exactly one `@`. With `-PstoreReady=true` it also fails on any `example.com` value and names the value to fix. Without the flag the template stays green with its placeholders.
+- [ ] **Data safety form** in Play Console matches what the app does:
+  - GA4 (Firebase Analytics) and Crashlytics collect usage and crash data.
+  - The Ad ID is collected (for Google Ads).
+  - Data entered by the user stays on the device.
+- [ ] The privacy policy at `privacy_policy_url` says the same as the data safety form.
+
 ## Pro prompts, consent and review
 
 The shared `:core` module (package `com.postpole.core`, not renamed by `scripts/new-app.sh`) holds the automatic Pro prompt policy, the sheet and card UI, UMP ads consent and the In-App Review rules. The app supplies triggers, thresholds, copy and product ids. The template wires one sample card trigger, `items_milestone`; see `app/.../prompt/TemplatePro.kt`, `di/AppModule.kt`, `HomeViewModel` and `HomeScreen`.
