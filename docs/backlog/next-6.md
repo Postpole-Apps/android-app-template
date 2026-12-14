@@ -51,13 +51,13 @@ Scope notes:
 
 ---
 
-## 3. Pro trigger plumbing: one place to fire a Pro prompt trigger (Pro/premium)
+## 3. Pro trigger plumbing: one place to qualify a Pro prompt trigger (Pro/premium)
 
-**Problem.** Apps built from the template must call the `:core` Pro prompt policy from feature code when a user does something worth a prompt. There is no documented, tested seam in `app` for this, so each app wires it differently, and a throwing call from a ViewModel can crash the app.
+**Problem.** `HomeViewModel.addItem` already calls `ProPromptPolicy.qualify(TemplateProTrigger.ITEMS_MILESTONE)` inline, once the item count reaches the `ITEMS_THRESHOLD` remote-config value (default 10, range 5-25). There is no shared, tested seam in `app` for this, so each app wires triggers differently, and a throwing `qualify` call inside `viewModelScope.launch` can crash the app.
 
 **Exact behaviour.**
-- Add `ProTriggers` in `app` (Hilt singleton) with `fun onMilestone(trigger: ProTrigger)` that forwards to the `:core` policy, skips when the user is already Pro, and catches non-cancellation exceptions, recording a non-fatal through `Analytics`.
-- Call it from `HomeViewModel` when the 5th item is added (the only template trigger; apps add more).
+- Add `ProTriggers` in `app` (Hilt singleton) with `suspend fun qualify(trigger: ProPromptTriggerDef)` that forwards to `ProPromptPolicy.qualify`, skips when the user is already Pro (`ProAccess.PRO_OWNER`), and catches non-cancellation exceptions, recording a non-fatal through `Analytics`.
+- Replace the inline `policy.qualify(...)` call in `HomeViewModel` with `ProTriggers`, keeping the existing `ITEMS_THRESHOLD` rule (the only template trigger; apps add more).
 - Document in `docs/NEW_APP.md` how to add a trigger.
 
 **Acceptance criteria.**
@@ -66,7 +66,7 @@ Scope notes:
 - No change to existing event names or to the policy's rules.
 - `./gradlew assembleDebug testDebugUnitTest lint` is green.
 
-**Tests.** Unit tests with fakes: Pro user skipped, non-Pro forwarded once, throwing policy handled, cancellation propagates; `HomeViewModelTest` for the 5th-item case.
+**Tests.** Unit tests with fakes: Pro user skipped, non-Pro forwarded once, throwing policy handled, cancellation propagates; `HomeViewModelTest` for the threshold case.
 
 **Do not touch.** `PlayBillingGateway`, `BillingRepository` logic, Billing Library version, product IDs, `:core` prompt rules, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
 
