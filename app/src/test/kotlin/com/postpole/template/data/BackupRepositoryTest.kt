@@ -151,6 +151,56 @@ class BackupRepositoryTest {
         assertRejectedAndUntouched(byteArrayOf(0xC3.toByte(), 0x28, 0xFF.toByte(), 0xFE.toByte()))
     }
 
+    private val head = """{"format":"postpole-backup","version":1,"exportedAt":1,"items":"""
+
+    @Test
+    fun truncatedJson_isRejected() = runBlocking {
+        val full = backupJson(3)
+        assertRejectedAndUntouched(full.substring(0, full.length / 2))
+        assertRejectedAndUntouched(full.dropLast(1))
+    }
+
+    @Test
+    fun wrongTypes_areRejected() = runBlocking {
+        listOf(
+            """{"format":"postpole-backup","version":"1","items":[]}""",
+            """{"format":"postpole-backup","version":1,"items":{}}""",
+            """{"format":"postpole-backup","version":1,"items":"nope"}""",
+            """{"format":123,"version":1,"items":[]}""",
+            head + """[1,2]}""",
+            head + """[null]}""",
+            head + """[{"id":"1","title":"a","createdAt":1}]}""",
+            head + """[{"id":1,"title":5,"createdAt":1}]}""",
+            head + """[{"id":1,"title":null,"createdAt":1}]}""",
+            head + """[{"id":1,"title":"a","createdAt":"x"}]}""",
+            head + """[{"id":1.5e400,"title":"a","createdAt":1}]}""",
+            "[]",
+            "null",
+        ).forEach { assertRejectedAndUntouched(it) }
+    }
+
+    @Test
+    fun missingFields_areRejected() = runBlocking {
+        listOf(
+            """{"version":1,"items":[]}""",
+            """{"format":"postpole-backup","items":[]}""",
+            """{"format":"postpole-backup","version":1}""",
+            head + """[{"title":"a","createdAt":1}]}""",
+            head + """[{"id":1,"createdAt":1}]}""",
+        ).forEach { assertRejectedAndUntouched(it) }
+    }
+
+    @Test
+    fun wrongAppFormat_isRejected() = runBlocking {
+        assertRejectedAndUntouched("""{"format":"some-other-app","version":1,"items":[]}""")
+    }
+
+    @Test
+    fun deeplyNestedJson_isRejected() = runBlocking {
+        assertRejectedAndUntouched("[".repeat(200_000) + "]".repeat(200_000))
+        assertRejectedAndUntouched(head + "[".repeat(200_000))
+    }
+
     @Test
     fun emptyStream_isRejected() = runBlocking {
         assertRejectedAndUntouched(ByteArray(0))

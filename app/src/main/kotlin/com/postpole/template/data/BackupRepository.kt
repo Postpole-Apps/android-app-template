@@ -102,15 +102,20 @@ class BackupRepository @Inject constructor(
         try {
             val root = JSONObject(text)
             if (root.optString("format") != FORMAT_NAME) throw InvalidBackupException("Not a backup file")
+            if (root.opt("version") !is Number) throw InvalidBackupException("Malformed backup file")
             val version = root.getInt("version")
             if (version < 1 || version > FORMAT_VERSION) {
                 throw InvalidBackupException("Unsupported backup version $version")
             }
-            val array = root.getJSONArray("items")
+            val array = root.optJSONArray("items") ?: throw InvalidBackupException("Malformed backup file")
             if (array.length() > MAX_ITEMS) throw InvalidBackupException("Too many items")
             val seen = HashSet<Long>()
             return List(array.length()) { i ->
-                val o = array.getJSONObject(i)
+                val o = array.optJSONObject(i) ?: throw InvalidBackupException("Malformed backup file")
+                // org.json silently coerces types (e.g. "5" -> 5, null -> "null"); require real ones.
+                if (o.opt("id") !is Number || o.opt("createdAt") !is Number || o.opt("title") !is String) {
+                    throw InvalidBackupException("Malformed backup file")
+                }
                 val id = o.getLong("id")
                 if (id < 1) throw InvalidBackupException("Invalid item id $id")
                 if (!seen.add(id)) throw InvalidBackupException("Duplicate item id $id")
@@ -121,6 +126,9 @@ class BackupRepository @Inject constructor(
         } catch (e: JSONException) {
             throw InvalidBackupException("Malformed backup file", e)
         } catch (e: RuntimeException) {
+            throw InvalidBackupException("Malformed backup file", e)
+        } catch (e: StackOverflowError) {
+            // Pathologically nested JSON within the size cap.
             throw InvalidBackupException("Malformed backup file", e)
         }
     }
