@@ -8,6 +8,7 @@ import com.postpole.core.prompt.ProPromptCoordinator
 import com.postpole.core.prompt.ProPromptDismissMethod
 import com.postpole.core.prompt.ProPromptPolicy
 import com.postpole.core.review.ReviewPrompter
+import com.postpole.template.data.BackupRepository
 import com.postpole.template.data.Item
 import com.postpole.template.data.ItemDao
 import com.postpole.template.prompt.HomeRestPoint
@@ -59,8 +60,12 @@ class HomeViewModel @Inject constructor(
     /** One-shot UI events such as [HomeEvent.Deleted]. */
     val events: Flow<HomeEvent> = _events.receiveAsFlow()
 
+    /**
+     * Adds an item. The title is trimmed, then **truncated** to [BackupRepository.MAX_TITLE_CHARS] (rather than
+     * rejected) so a saved item can always be exported and restored. Blank titles are ignored.
+     */
     fun addItem(title: String, now: Long = System.currentTimeMillis()) {
-        val trimmed = title.trim()
+        val trimmed = title.trim().take(BackupRepository.MAX_TITLE_CHARS).trimEnd()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
             dao.insert(Item(title = trimmed, createdAt = now))

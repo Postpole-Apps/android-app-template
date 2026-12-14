@@ -8,8 +8,28 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withTimeout
+import com.postpole.core.analytics.CoreAnalytics
+import com.postpole.core.prompt.DAY_MS
+import com.postpole.core.prompt.InMemoryProPromptStateStore
+import com.postpole.core.prompt.ProAccess
+import com.postpole.core.prompt.ProPromptCoordinator
+import com.postpole.core.prompt.ProPromptPolicy
+import com.postpole.core.prompt.ProPromptState
+import com.postpole.core.prompt.StaticProPromptConfig
+import com.postpole.core.review.ReviewPrompter
+import com.postpole.core.review.ReviewTriggerDef
+import com.postpole.template.prompt.ProPrice
+import com.postpole.template.prompt.TemplateProPromptConfig
+import com.postpole.template.ui.home.HomeViewModel
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -30,6 +50,7 @@ import java.lang.reflect.Modifier
  * "target"), comparing every Item field. The backup format only carries Room data, so settings
  * (DataStore) must be neither exported nor touched by an import.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class BackupRoundTripTest {
     @get:Rule
@@ -133,6 +154,39 @@ class BackupRoundTripTest {
         assertEquals(false, sourceSettings.dynamicColor.first())
         assertEquals("INR", sourceSettings.defaultCurrency.first())
         assertEquals(source.itemDao().getAll(), target.itemDao().getAll())
+    }
+
+    @Test
+    fun maxLengthItemAddedThroughViewModel_roundTrips() = runBlocking {
+        val now = 100 * DAY_MS
+        val policy = ProPromptPolicy(
+            clock = { now },
+            store = InMemoryProPromptStateStore(ProPromptState(sessionCount = 1, installedAt = now - 30 * DAY_MS)),
+            app = TemplateProPromptConfig,
+        )
+        val analytics = object : CoreAnalytics {
+            override fun logEvent(name: String, params: Map<String, Any>) = Unit
+            override fun recordNonFatal(throwable: Throwable) = Unit
+        }
+        val coordinator = ProPromptCoordinator(policy, StaticProPromptConfig, analytics, MutableStateFlow<ProAccess?>(ProAccess.FREE))
+        val review = object : ReviewPrompter {
+            override suspend fun requestIfEligible(trigger: ReviewTriggerDef) = false
+        }
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            policy.startSession()
+            val vm = HomeViewModel(source.itemDao(), review, policy, coordinator, StaticProPromptConfig, ProPrice(MutableStateFlow(null)))
+            // Over-long input is capped to the maximum, which the importer accepts.
+            vm.addItem("x".repeat(BackupRepository.MAX_TITLE_CHARS + 100))
+            withTimeout(10_000) { while (source.itemDao().getAll().isEmpty()) delay(10) }
+
+            val expected = source.itemDao().getAll()
+            assertEquals(BackupRepository.MAX_TITLE_CHARS, expected.single().title.length)
+            assertEquals(1, import(targetRepo, export()))
+            assertEquals(expected, target.itemDao().getAll())
+        } finally {
+            Dispatchers.resetMain()
+        }
     }
 
     @Test

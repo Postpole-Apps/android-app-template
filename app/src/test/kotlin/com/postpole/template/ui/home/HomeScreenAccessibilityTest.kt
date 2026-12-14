@@ -1,6 +1,11 @@
 package com.postpole.template.ui.home
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
+import com.postpole.template.data.BackupRepository
+import org.junit.Assert.assertEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -33,6 +38,15 @@ class HomeScreenAccessibilityTest {
     fun addAction_hasContentDescription() {
         show()
         composeRule.onNodeWithContentDescription(string(R.string.add_item)).assertExists()
+    }
+
+    @Test
+    fun addDialog_fieldDoesNotGrowPastTheLimit() {
+        composeRule.setContent { AddItemDialog(onDismiss = {}, onConfirm = {}) }
+        val field = composeRule.onNode(hasSetTextAction())
+        field.performTextInput("z".repeat(BackupRepository.MAX_TITLE_CHARS + 50))
+        val text = field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        assertEquals(BackupRepository.MAX_TITLE_CHARS, text.length)
     }
 
     @Test
