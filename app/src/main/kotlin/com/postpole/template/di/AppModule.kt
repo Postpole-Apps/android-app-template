@@ -48,7 +48,9 @@ object AppModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AppDatabase =
-        Room.databaseBuilder(context, AppDatabase::class.java, "app.db").build()
+        Room.databaseBuilder(context, AppDatabase::class.java, "app.db")
+            .addMigrations(*AppDatabase.MIGRATIONS)
+            .build()
 
     @Provides
     fun provideItemDao(db: AppDatabase): ItemDao = db.itemDao()
