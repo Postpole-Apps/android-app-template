@@ -1,134 +1,134 @@
 # Next 6 template issues
 
-Six self-contained, ready-to-build issues. One issue = one branch `issue-<number>` = one PR to `main`.
+Six self-contained, ready-to-build issues, refreshed after the earlier backlog (store-readiness check, debug seeder, `ProTriggers`, crash-safe ViewModels, accessibility semantics and 200% font layouts) shipped. One issue = one branch `issue-<number>` = one PR to `main`.
 
 Scope notes:
-- Not duplicates of open #41 (`:core` store/consent restart tests), #42 (SafeLaunch tests), #43 (200% font layouts), #44 (backup restore validation) or #51 (Settings UI tests).
+- Not duplicates of open #42 (SafeLaunch tests), #51 (Settings UI tests) or #61 (`AdsGate` consent plumbing), or of anything already merged.
 - Every issue below shares these rules, repeated in each **Do not touch** section: no `versionCode`/`versionName` changes, no `.github/workflows` changes, no secrets, one PR from up-to-date `main` with `Closes #<issue>`, no stacking on other branches.
 - The only data message in any copy is "your data is stored on your device". No connectivity claims.
+- AD_ID permission and Ad ID collection stay ON; never add `tools:node="remove"` for them.
 
 ---
 
-## 1. Store-readiness check for placeholder config (store readiness)
+## 1. Pro screen state coverage: owned, pending, unavailable, error (Pro/premium)
 
-**Problem.** `app_config.xml` ships `privacy_policy_url = https://example.com/privacy` and `support_email = support@example.com`. A new app can reach Play review with these placeholders, which gets the listing rejected (invalid privacy policy). Nothing flags it.
-
-**Exact behaviour.**
-- Add a JVM unit test that reads `privacy_policy_url` and `support_email` and checks they are well formed (`https` URL with a host; email with one `@`).
-- Placeholders (`example.com`) are allowed in the template itself but the test reports a clear message when run with `-PstoreReady=true`, which fails on any `example.com` value. Default runs stay green.
-- Document the flag in `docs/NEW_APP.md` under a "Before you publish" checklist that also lists the data-safety notes: GA4 and Crashlytics collect usage and crash data, Ad ID is collected, data entered by the user stays on the device.
-
-**Acceptance criteria.**
-- Default `testDebugUnitTest` passes on the bare template.
-- With `-PstoreReady=true` the test fails while placeholders remain, and passes with real values.
-- The checklist is in `docs/NEW_APP.md`.
-- `./gradlew assembleDebug testDebugUnitTest lint` is green.
-
-**Tests.** `AppConfigTest` for URL and email validation, including a malformed URL (`http://`, no host) and an email without `@`.
-
-**Do not touch.** `versionCode`/`versionName`, `.github/workflows`, secrets, manifest and permissions, AD_ID settings. One PR, no stacking.
-
----
-
-## 2. Screenshot-ready debug seed data (store readiness)
-
-**Problem.** Store screenshots need a Home screen with realistic items, but a fresh install is empty and each app author inserts rows by hand.
+**Problem.** `BillingRepository` tracks owned, pending and failed purchases, but `ProScreen` is only tested for accessibility and large fonts. Nothing proves each billing state renders the right content, so a refactor could show a Buy button to an owner or hide a pending purchase.
 
 **Exact behaviour.**
-- In `debug` source set only, add a `DebugSeeder` that inserts 8 sample items when launched with the intent extra `seed_demo=true` (`adb shell am start -n <id>/.MainActivity --ez seed_demo true`).
-- It does nothing if the table already has rows, and never exists in release builds (source set `src/debug`).
-- Document the command in `docs/NEW_APP.md` under "Screenshots".
+- Add Robolectric Compose tests for `ProScreen` driven by a fake `BillingGateway`/`ProViewModel` state. No production behaviour change unless a test exposes a bug; any fix stays inside `ProScreen`/`ProViewModel`.
+- Cover: product loaded and not owned (price shown, Buy enabled), owned (no Buy, "you have Pro" state), purchase pending (message shown, Buy not granting Pro), product unavailable (retry or clear message, no crash), purchase error message shown once.
+- Prices come from Play `formattedPrice`; the tests assert no hard-coded price in strings.
 
 **Acceptance criteria.**
-- Release build contains no seeder class.
-- Seeding twice does not duplicate rows.
-- Titles stay under the 500-character limit (`BackupRepository.MAX_TITLE_CHARS`).
+- Each of the five states has at least one test asserting visible text and whether the Buy action exists.
+- No change to product IDs, billing flow or Pro entitlement logic.
 - `./gradlew assembleDebug testDebugUnitTest lint` is green.
 
-**Tests.** Robolectric test with an in-memory Room database: empty table gets 8 rows, a second call adds none, existing user data is untouched.
-
-**Do not touch.** Room schema and `app/schemas`, backup format, manifest and permissions, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
-
----
-
-## 3. Pro trigger plumbing: one place to qualify a Pro prompt trigger (Pro/premium)
-
-**Problem.** `HomeViewModel.addItem` already calls `ProPromptPolicy.qualify(TemplateProTrigger.ITEMS_MILESTONE)` inline, once the item count reaches the `ITEMS_THRESHOLD` remote-config value (default 10, range 5-25). There is no shared, tested seam in `app` for this, so each app wires triggers differently, and a throwing `qualify` call inside `viewModelScope.launch` can crash the app.
-
-**Exact behaviour.**
-- Add `ProTriggers` in `app` (Hilt singleton) with `suspend fun qualify(trigger: ProPromptTriggerDef)` that forwards to `ProPromptPolicy.qualify`, skips when the user is already Pro (`ProAccess.PRO_OWNER`), and catches non-cancellation exceptions, recording a non-fatal through `Analytics`.
-- Replace the inline `policy.qualify(...)` call in `HomeViewModel` with `ProTriggers`, keeping the existing `ITEMS_THRESHOLD` rule (the only template trigger; apps add more).
-- Document in `docs/NEW_APP.md` how to add a trigger.
-
-**Acceptance criteria.**
-- No call when Pro is active; one forward per milestone; a throwing policy does not crash and records one non-fatal.
-- `CancellationException` is rethrown.
-- No change to existing event names or to the policy's rules.
-- `./gradlew assembleDebug testDebugUnitTest lint` is green.
-
-**Tests.** Unit tests with fakes: Pro user skipped, non-Pro forwarded once, throwing policy handled, cancellation propagates; `HomeViewModelTest` for the threshold case.
+**Tests.** New `ProScreenStatesTest` in `app/src/test/.../ui/pro/` next to `ProScreenAccessibilityTest`, reusing its fakes.
 
 **Do not touch.** `PlayBillingGateway`, `BillingRepository` logic, Billing Library version, product IDs, `:core` prompt rules, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
 
 ---
 
-## 4. Ads/consent safety: no ad or tracking call before consent is resolved (ads/consent plumbing)
+## 2. Auto-backup rules are tested and documented (store readiness)
 
-**Problem.** The template includes UMP consent in `:core`, but nothing guards future ad code. An app that adds ads and initializes the SDK before consent is known risks a policy violation. The guard should exist before any app adds ads.
+**Problem.** `res/xml/data_extraction_rules.xml` decides what Android backs up and transfers to a new device. A new app that adds files or DataStore keys can silently back up the Pro flag or other state that should be re-verified through Play. Nothing checks the rules, and Play data-safety answers depend on them.
 
 **Exact behaviour.**
-- Add `AdsGate` in `:core` exposing `canRequestAds: StateFlow<Boolean>`, true only after the consent flow reports `canRequestAds()`. It defaults to false, and false if the consent callback fails or never arrives.
-- Add a short "Adding ads safely" section to `docs/NEW_APP.md`: initialize the ads SDK only when `canRequestAds` is true; the privacy options row stays reachable.
-- No ads SDK is added to the template and no dependency changes.
+- Add a JVM test that parses `data_extraction_rules.xml` and the manifest and asserts: the rules file is referenced from the manifest, the Pro entitlement cache (the DataStore file or key holding it) is excluded from cloud backup and device transfer, and no rule uses an `include` that is broader than the Room database.
+- Add a short "Backup and restore" note to `docs/NEW_APP.md`: what is backed up, why the entitlement is re-checked from Play on start, and the sentence "your data is stored on your device".
+- Change the rules file only if the test shows the entitlement is currently included.
 
 **Acceptance criteria.**
-- Default is false; becomes true only on a positive consent result; stays false on error or timeout.
-- `:core` still has no dependency on `app` (`CoreIsolationTest` passes).
-- AD_ID permission and Ad ID collection stay ON; no `tools:node="remove"` is added.
+- The test fails if the entitlement cache becomes backup-eligible.
+- The note is in `docs/NEW_APP.md`.
 - `./gradlew assembleDebug testDebugUnitTest lint` is green.
 
-**Tests.** `:core` unit tests with a fake consent source: not-required-yet, granted, denied, error, and callback never fired. `ManifestPermissionsTest` still passes.
+**Tests.** `BackupRulesTest`, modelled on `ManifestPermissionsTest`, with a case for a missing rules reference.
 
-**Do not touch.** AD_ID permission and Ad ID collection, manifest permissions, billing, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
+**Do not touch.** AD_ID permission and Ad ID collection, other manifest permissions, Room schema and `app/schemas`, backup file format, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
 
 ---
 
-## 5. Crash-safe ViewModel actions: Home add/delete/undo and Settings export/import (crash-safety)
+## 3. InAppUpdate never crashes and is covered by tests (crash-safety)
 
-**Problem.** `HomeViewModel` and `SettingsViewModel` call Room and the backup repository inside `viewModelScope.launch`. A database or I/O exception there is uncaught and crashes the app. The app start path is already safe (#47), but user actions are not.
+**Problem.** `InAppUpdate` wraps the Play Core update manager and is called from the activity lifecycle. It has no tests. A failed update check, a dismissed flow or a call after `release()` must never crash the app.
 
 **Exact behaviour.**
-- Wrap Room and backup calls in the ViewModels so non-cancellation exceptions are recorded as a non-fatal through `Analytics` and surfaced as a one-shot UI message ("Something went wrong. Please try again.") as a localizable string.
+- Put the Play update manager behind a small interface so a fake can drive it in JVM tests.
+- `check()` swallows non-cancellation failures (recording a non-fatal through `Analytics`), does nothing when no update is available, and does nothing after `release()`.
+- `completeUpdate()` is a no-op when nothing is downloaded.
 - `CancellationException` is never swallowed.
-- Success paths and existing messages stay unchanged.
 
 **Acceptance criteria.**
-- A throwing DAO or backup repository does not crash; one non-fatal is recorded and the message state is set once.
-- The message is consumed after being shown and does not reappear after rotation.
+- Update available, none available, check failure, user cancels, `release()` then `check()`, and `completeUpdate()` with nothing downloaded each have a test.
+- A failure records exactly one non-fatal and does not throw.
+- No visible behaviour change on the success path.
 - `./gradlew assembleDebug testDebugUnitTest lint` is green.
 
-**Tests.** `HomeViewModelTest` and `SettingsViewModelTest` with throwing fakes: no crash, one non-fatal, message set then cleared; a cancellation test.
+**Tests.** `InAppUpdateTest` with a fake update manager and `NoOp`/recording `Analytics`.
 
-**Do not touch.** Room schema, backup format and its validation (see open #44), `PlayBillingGateway`/`BillingRepository`, permissions, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
+**Do not touch.** Billing, Room, permissions, update policy (flexible vs immediate), `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
 
 ---
 
-## 6. Accessibility: semantics for the Home list and Pro screen (accessibility)
+## 4. Per-app language support scaffold (store readiness)
 
-**Problem.** `HomeScreenAccessibilityTest` covers parts of Home, but list rows, the delete/undo flow and the Pro screen have no TalkBack-focused checks. Unlabelled icons and missing state descriptions make the app unusable for screen reader users and risk Play pre-launch report warnings. Large font layouts are a separate issue (#43) and out of scope here.
+**Problem.** New apps ship in several locales (the `:core` strings already carry NEEDS NATIVE REVIEW markers), but the template declares no supported locales. Without `res/xml/locales_config.xml` Android 13+ shows no per-app language entry, and there is no check that every locale has every string.
 
 **Exact behaviour.**
-- Every icon button on Home and Pro has a localized `contentDescription` that names the action and, for list rows, the item (for example "Delete <title>").
-- The undo snackbar is announced (live region or default snackbar semantics) and its action is reachable.
-- Section headings in Settings and Pro are marked `heading()`.
-- Decorative icons use `contentDescription = null`.
-- No visual change.
+- Add `res/xml/locales_config.xml` listing `en`, reference it with `android:localeConfig` on the `<application>` element, and add `resourceConfigurations`/`androidResources.localeFilters` for the same list in `app/build.gradle.kts`.
+- Add a JVM test that, for every `values-<locale>` directory present, fails if a string from `values/strings.xml` is missing, and that the locale list in `locales_config.xml` matches the directories (plus `en`).
+- Document in `docs/NEW_APP.md` how to add a locale (directory, config entry, NEEDS NATIVE REVIEW note, `core_*` strings too).
 
 **Acceptance criteria.**
-- No clickable element on Home or Pro lacks a label or text.
-- Touch targets are at least 48dp.
-- `./gradlew assembleDebug testDebugUnitTest lint` is green, with no new lint accessibility warnings.
+- Bare template (English only) passes the test.
+- Adding a locale directory with a missing string, or without a config entry, fails it.
+- Lint reports no new missing-translation or locale warnings.
+- `./gradlew assembleDebug testDebugUnitTest lint` is green.
 
-**Tests.** Robolectric Compose tests extending `HomeScreenAccessibilityTest` style: all clickable nodes have a label, the delete action names the item, headings are exposed, and touch targets are at least 48dp.
+**Tests.** `LocaleConfigTest` using temporary resource directories for the failing cases.
+
+**Do not touch.** Existing string values and copy, permissions, AD_ID settings, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
+
+---
+
+## 5. Theme contrast across Home, Settings and Pro (accessibility)
+
+**Problem.** `PromptContrastTest` only covers the Pro prompt UI. Light, dark and dynamic-colour themes are never checked for text and icon contrast on the app's own screens, so a theme tweak can ship unreadable text. Semantics (#63) and large fonts (#43) are done and out of scope.
+
+**Exact behaviour.**
+- Add a JVM test that takes the static light and dark `ColorScheme` values from `Theme.kt` and asserts WCAG contrast of at least 4.5:1 for `onSurface`/`surface`, `onSurfaceVariant`/`surface`, `onPrimary`/`primary`, `onError`/`error` and `onPrimaryContainer`/`primaryContainer`, and at least 3:1 for `primary`/`surface` (icons and outlines).
+- Reuse the contrast helper from `PromptContrastTest` (move it to a shared test util if needed).
+- Any failing pair is fixed by adjusting the colour in `Theme.kt`, keeping the brand look as close as possible.
+
+**Acceptance criteria.**
+- Both light and dark schemes pass every pair.
+- Dynamic colour is not asserted (system-provided).
+- No layout or behaviour change.
+- `./gradlew assembleDebug testDebugUnitTest lint` is green.
+
+**Tests.** `ThemeContrastTest` with one assertion message per pair naming the scheme and pair.
 
 **Do not touch.** Behaviour and business logic, billing, Room, backup, permissions, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
+
+---
+
+## 6. Home survives process death (crash-safety)
+
+**Problem.** Android can kill the app in the background and recreate it. Any transient Home state (a one-shot message, a pending delete awaiting Undo, an in-progress add field) held only in memory is lost or, worse, leaves the UI inconsistent after recreation. Nothing tests recreation.
+
+**Exact behaviour.**
+- Identify the transient state in `HomeViewModel` and keep user-visible pieces (draft text of the add field, selected sort or filter if any) in `SavedStateHandle`. Data already in Room is not duplicated.
+- A pending Undo is not restored after process death; the delete is simply final, and nothing crashes.
+- One-shot messages are not replayed after recreation.
+
+**Acceptance criteria.**
+- After recreating the ViewModel from a saved `SavedStateHandle`, the draft text is restored and no stale message or Undo appears.
+- Rotation (activity recreation) keeps the draft.
+- No change to the Room schema or existing messages.
+- `./gradlew assembleDebug testDebugUnitTest lint` is green.
+
+**Tests.** `HomeViewModelTest` additions that build a second ViewModel from the first one's saved state; a Robolectric `ActivityScenario.recreate()` test for the Home screen.
+
+**Do not touch.** Room schema and `app/schemas`, backup format, billing, permissions, `versionCode`/`versionName`, `.github/workflows`, secrets. One PR, no stacking.
