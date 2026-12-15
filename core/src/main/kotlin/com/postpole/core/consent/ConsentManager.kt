@@ -69,6 +69,9 @@ class ConsentManager(
 
     val events: Flow<ConsentEvent> = _events.receiveAsFlow()
 
+    /** Observable guard for ad code: true only once consent allows ad requests. */
+    val adsGate = AdsGate()
+
     fun canRequestAds(): Boolean = info.canRequestAds()
 
     /** Updates consent state and shows the form when required. Safe to call on every launch. */
@@ -130,7 +133,9 @@ class ConsentManager(
     private fun sync() {
         _privacyOptionsRequired.value =
             info.privacyOptionsRequirementStatus == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
-        if (info.canRequestAds() && adsInitialized.compareAndSet(false, true)) {
+        val canRequest = info.canRequestAds()
+        adsGate.report(canRequest)
+        if (canRequest && adsInitialized.compareAndSet(false, true)) {
             ads.initialize(maxContentRating())
         }
     }
