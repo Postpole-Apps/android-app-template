@@ -180,7 +180,7 @@ class BackupRoundTripTest {
                 MutableStateFlow<ProAccess?>(ProAccess.FREE),
                 analytics,
             )
-            val vm = HomeViewModel(source.itemDao(), review, policy, coordinator, StaticProPromptConfig, proTriggers, ProPrice(MutableStateFlow(null)))
+            val vm = HomeViewModel(source.itemDao(), review, policy, coordinator, StaticProPromptConfig, proTriggers, ProPrice(MutableStateFlow(null)), com.postpole.template.analytics.NoOpAnalytics)
             // Over-long input is capped to the maximum, which the importer accepts.
             vm.addItem("x".repeat(BackupRepository.MAX_TITLE_CHARS + 100))
             withTimeout(10_000) { while (source.itemDao().getAll().isEmpty()) delay(10) }

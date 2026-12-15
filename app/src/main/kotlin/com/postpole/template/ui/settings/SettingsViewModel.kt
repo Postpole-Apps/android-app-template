@@ -17,8 +17,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -55,21 +57,48 @@ class SettingsViewModel @Inject constructor(
     private val _events = Channel<SettingsEvent>(Channel.BUFFERED)
     val events: Flow<SettingsEvent> = _events.receiveAsFlow()
 
+    private val _hasError = MutableStateFlow(false)
+
+    /** True while the generic "Something went wrong" message is pending. Cleared by [onErrorShown]. */
+    val hasError: StateFlow<Boolean> = _hasError.asStateFlow()
+
+    /** Call once the error message has been shown, so it is not shown again (e.g. after rotation). */
+    fun onErrorShown() {
+        _hasError.value = false
+    }
+
+    /**
+     * Runs [block] in [viewModelScope]. Any non-cancellation failure is recorded as a non-fatal and
+     * surfaced through [hasError] instead of crashing; [CancellationException] is rethrown.
+     */
+    private fun launchSafely(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                analytics.recordNonFatal(e)
+                _hasError.value = true
+            }
+        }
+    }
+
     fun setThemeMode(mode: ThemeMode) {
-        viewModelScope.launch { settings.setThemeMode(mode) }
+        launchSafely { settings.setThemeMode(mode) }
     }
 
     fun setDynamicColor(enabled: Boolean) {
-        viewModelScope.launch { settings.setDynamicColor(enabled) }
+        launchSafely { settings.setDynamicColor(enabled) }
     }
 
     fun setDefaultCurrency(code: String) {
         // A rejected (invalid) code is ignored: no crash, no event.
-        viewModelScope.launch { settings.setDefaultCurrency(code) }
+        launchSafely { settings.setDefaultCurrency(code) }
     }
 
     fun restore() {
-        viewModelScope.launch {
+        launchSafely {
             _events.trySend(if (billing.restore()) SettingsEvent.RestoreChecked else SettingsEvent.RestoreFailed)
         }
     }

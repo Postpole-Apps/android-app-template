@@ -55,6 +55,7 @@
     <string name="backup_import_confirm_action">Replace data</string>
     <string name="backup_exported_generic">File saved.</string>
     <string name="no_app_to_handle">No app available to handle this.</string>
+    <string name="error_generic">Something went wrong. Please try again.</string>
     <string name="backup_export_failed">Couldn\'t save the file. Please try again.</string>
     <string name="backup_imported_generic">Backup restored.</string>
     <string name="backup_import_invalid">That isn\'t a valid backup file, or it\'s from a newer version of the app. Nothing was changed.</string>

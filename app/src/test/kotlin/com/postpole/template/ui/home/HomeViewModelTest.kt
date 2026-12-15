@@ -1,6 +1,6 @@
 package com.postpole.template.ui.home
 
-import com.postpole.core.analytics.CoreAnalytics
+import com.postpole.template.analytics.Analytics
 import com.postpole.core.prompt.DAY_MS
 import com.postpole.core.prompt.InMemoryProPromptStateStore
 import com.postpole.core.prompt.ProAccess
@@ -18,6 +18,7 @@ import com.postpole.template.prompt.ProPrice
 import com.postpole.template.prompt.ProTriggers
 import com.postpole.template.prompt.TemplateProPromptConfig
 import com.postpole.template.prompt.TemplateProTrigger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import com.postpole.core.review.ReviewPrompter
@@ -42,14 +43,19 @@ class HomeViewModelTest {
 
     private class FakeDao : ItemDao {
         val state = MutableStateFlow<List<Item>>(emptyList())
+
+        /** When set, every write throws it (simulates a database failure). */
+        var failure: Throwable? = null
         override fun observeAll(): Flow<List<Item>> = state
         override suspend fun getAll(): List<Item> = state.value.sortedBy { it.id }
         override suspend fun insert(item: Item): Long {
+            failure?.let { throw it }
             val id = state.value.size + 1L
             state.value = listOf(item.copy(id = id)) + state.value
             return id
         }
         override suspend fun insertIfAbsent(item: Item): Long {
+            failure?.let { throw it }
             if (state.value.any { it.id == item.id }) return -1
             state.value = (state.value + item)
                 .sortedWith(compareByDescending<Item> { it.createdAt }.thenByDescending { it.id })
@@ -62,6 +68,7 @@ class HomeViewModelTest {
             state.value = emptyList()
         }
         override suspend fun delete(item: Item) {
+            failure?.let { throw it }
             state.value = state.value.filterNot { it.id == item.id }
         }
     }
@@ -74,12 +81,17 @@ class HomeViewModelTest {
         }
     }
 
-    private class RecordingAnalytics : CoreAnalytics {
+    private class RecordingAnalytics : Analytics {
         val events = CopyOnWriteArrayList<Pair<String, Map<String, Any>>>()
+        val nonFatals = CopyOnWriteArrayList<Throwable>()
         override fun logEvent(name: String, params: Map<String, Any>) {
             events += name to params
         }
-        override fun recordNonFatal(throwable: Throwable) = Unit
+        override fun setUserProperty(name: String, value: String?) = Unit
+        override fun logScreenView(screenName: String) = Unit
+        override fun recordNonFatal(throwable: Throwable) {
+            nonFatals += throwable
+        }
     }
 
     /** A Home view model over a real policy and coordinator, driven by a fake clock. */
@@ -98,7 +110,7 @@ class HomeViewModelTest {
         )
         val coordinator = ProPromptCoordinator(policy, StaticProPromptConfig, analytics, access)
         val proTriggers = ProTriggers(policy::qualify, access, analytics)
-        val vm = HomeViewModel(dao, review, policy, coordinator, StaticProPromptConfig, proTriggers, ProPrice(MutableStateFlow(null)))
+        val vm = HomeViewModel(dao, review, policy, coordinator, StaticProPromptConfig, proTriggers, ProPrice(MutableStateFlow(null)), analytics)
 
         suspend fun start() = apply { policy.startSession() }
 
@@ -194,6 +206,53 @@ class HomeViewModelTest {
         r.vm.undoDelete(item)
         assertEquals(0, r.review.requests.size)
         assertEquals(false, r.coordinator.consumeSaveCompleted())
+    }
+
+    // ---- Crash safety ----
+
+    @Test
+    fun addItem_daoThrows_recordsOneNonFatalAndSetsThenClearsMessage() = runTest {
+        val r = Rig().start()
+        val boom = IllegalStateException("disk full")
+        r.dao.failure = boom
+        r.vm.addItem("a")
+        assertEquals(listOf<Throwable>(boom), r.analytics.nonFatals.toList())
+        assertTrue(r.vm.hasError.value)
+        r.vm.onErrorShown()
+        assertEquals(false, r.vm.hasError.value)
+        assertEquals(1, r.analytics.nonFatals.size)
+    }
+
+    @Test
+    fun deleteItem_daoThrows_noCrashNoDeletedEvent() = runTest {
+        val r = Rig().start()
+        val item = Item(id = 1, title = "a", createdAt = 1)
+        r.dao.state.value = listOf(item)
+        r.dao.failure = IllegalStateException("boom")
+        r.vm.deleteItem(item)
+        assertEquals(1, r.analytics.nonFatals.size)
+        assertTrue(r.vm.hasError.value)
+        r.dao.failure = null
+        r.vm.deleteItem(item)
+        assertEquals(HomeEvent.Deleted(item), r.vm.events.first())
+    }
+
+    @Test
+    fun undoDelete_daoThrows_recordsOneNonFatalAndSetsMessage() = runTest {
+        val r = Rig().start()
+        r.dao.failure = IllegalStateException("boom")
+        r.vm.undoDelete(Item(id = 1, title = "a", createdAt = 1))
+        assertEquals(1, r.analytics.nonFatals.size)
+        assertTrue(r.vm.hasError.value)
+    }
+
+    @Test
+    fun cancellation_isNotSwallowedOrReported() = runTest {
+        val r = Rig().start()
+        r.dao.failure = CancellationException("cancelled")
+        r.vm.addItem("a")
+        assertTrue(r.analytics.nonFatals.isEmpty())
+        assertEquals(false, r.vm.hasError.value)
     }
 
     // ---- Pro prompt ----

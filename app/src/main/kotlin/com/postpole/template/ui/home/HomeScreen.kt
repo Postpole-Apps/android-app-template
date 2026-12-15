@@ -91,6 +91,15 @@ fun HomeScreen(
         }
     }
 
+    val hasError by viewModel.hasError.collectAsStateWithLifecycle()
+    LaunchedEffect(hasError) {
+        if (hasError) {
+            // Consume first so the message cannot reappear after rotation.
+            viewModel.onErrorShown()
+            snackbarHostState.showSnackbar(context.getString(R.string.error_generic))
+        }
+    }
+
     HomeContent(
         items = items,
         snackbarHostState = snackbarHostState,

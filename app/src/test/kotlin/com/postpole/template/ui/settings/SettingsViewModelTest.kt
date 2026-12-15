@@ -29,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -294,6 +295,49 @@ class SettingsViewModelTest {
         assertEquals("INR", settings.defaultCurrency.first())
         vm.setDefaultCurrency("eur")
         assertEquals("EUR", settings.defaultCurrency.first())
+    }
+
+    // Crash safety
+    private class ThrowingStore(private val failure: Throwable) : DataStore<Preferences> {
+        override val data: Flow<Preferences> = emptyFlow()
+        override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences = throw failure
+    }
+
+    private fun TestScope.viewModelWithSettings(settingsRepo: SettingsRepository): SettingsViewModel {
+        val billing = BillingRepository(
+            gateway, store("billing"),
+            CoroutineScope(backgroundScope.coroutineContext + UnconfinedTestDispatcher(testScheduler)),
+            maxConnectAttempts = 1, initialBackoffMs = 1,
+            maxAcknowledgeAttempts = 1, acknowledgeBackoffMs = 1,
+            log = {}, analytics = analytics,
+        )
+        return SettingsViewModel(billing, settingsRepo, BackupRepository(db), analytics)
+    }
+
+    @Test fun setThemeMode_storeThrows_noCrashOneNonFatalMessageSetThenCleared() = runTest {
+        val boom = java.io.IOException("disk")
+        val vm = viewModelWithSettings(SettingsRepository(ThrowingStore(boom)))
+        vm.setThemeMode(ThemeMode.DARK)
+        assertEquals(listOf<Throwable>(boom), analytics.nonFatals)
+        assertTrue(vm.hasError.value)
+        vm.onErrorShown()
+        assertEquals(false, vm.hasError.value)
+        assertEquals(1, analytics.nonFatals.size)
+    }
+
+    @Test fun setThemeMode_cancellation_isNotSwallowedOrReported() = runTest {
+        val vm = viewModelWithSettings(SettingsRepository(ThrowingStore(kotlinx.coroutines.CancellationException("c"))))
+        vm.setThemeMode(ThemeMode.DARK)
+        assertTrue(analytics.nonFatals.isEmpty())
+        assertEquals(false, vm.hasError.value)
+    }
+
+    @Test fun export_failure_stillRecordsExactlyOneNonFatal() = runTest {
+        val vm = viewModel()
+        vm.exportJson(resolver(null), uri)
+        assertEquals(SettingsEvent.ExportFailed, vm.events.first())
+        assertEquals(1, analytics.nonFatals.size)
+        assertEquals(false, vm.hasError.value)
     }
 
     private companion object {
