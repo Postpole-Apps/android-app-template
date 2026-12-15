@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,9 +71,7 @@ fun SettingsScreen(
     val resolver = context.contentResolver
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var showTheme by rememberSaveable { mutableStateOf(false) }
-    var showCurrency by rememberSaveable { mutableStateOf(false) }
-    var pendingImport by rememberSaveable { mutableStateOf<String?>(null) }
+    val dialogs = rememberSettingsDialogState()
 
     // Storage Access Framework: the system picker grants access to the one chosen file, so no
     // storage permission is needed.
@@ -84,7 +83,7 @@ fun SettingsScreen(
     ) { uri -> uri?.let { viewModel.exportCsv(resolver, it) } }
     val pickImport = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
-    ) { uri -> pendingImport = uri?.toString() }
+    ) { uri -> dialogs.pendingImport = uri?.toString() }
 
     val messages = rememberEventMessages()
     LaunchedEffect(viewModel) {
@@ -112,9 +111,9 @@ fun SettingsScreen(
         snackbarHostState = snackbarHostState,
         onBack = onBack,
         onOpenPro = onOpenPro,
-        onThemeClick = { showTheme = true },
+        onThemeClick = { dialogs.showTheme = true },
         onDynamicColorChange = viewModel::setDynamicColor,
-        onCurrencyClick = { showCurrency = true },
+        onCurrencyClick = { dialogs.showCurrency = true },
         onExportJson = { context.launchSafelyOrToast { exportJson.launch(backupFileName("json")) } },
         onImportJson = { context.launchSafelyOrToast { pickImport.launch(arrayOf("application/json", "text/plain", "*/*")) } },
         onExportCsv = { context.launchSafelyOrToast { exportCsv.launch(backupFileName("csv")) } },
@@ -123,16 +122,16 @@ fun SettingsScreen(
     )
 
     SettingsDialogs(
-        showTheme = showTheme,
-        onDismissTheme = { showTheme = false },
+        showTheme = dialogs.showTheme,
+        onDismissTheme = { dialogs.showTheme = false },
         themeMode = themeMode,
         onThemeSelected = viewModel::setThemeMode,
-        showCurrency = showCurrency,
-        onDismissCurrency = { showCurrency = false },
+        showCurrency = dialogs.showCurrency,
+        onDismissCurrency = { dialogs.showCurrency = false },
         currency = currency,
         onCurrencySelected = viewModel::setDefaultCurrency,
-        pendingImport = pendingImport,
-        onDismissImport = { pendingImport = null },
+        pendingImport = dialogs.pendingImport,
+        onDismissImport = { dialogs.pendingImport = null },
         onConfirmImport = { viewModel.importJson(resolver, Uri.parse(it)) },
     )
 }
@@ -268,8 +267,27 @@ internal fun SettingsContent(
     }
 }
 
+/** Dialog visibility and the picked import file; saved so they survive rotation. */
+internal class SettingsDialogState(
+    showTheme: MutableState<Boolean>,
+    showCurrency: MutableState<Boolean>,
+    pendingImport: MutableState<String?>,
+) {
+    var showTheme by showTheme
+    var showCurrency by showCurrency
+    var pendingImport by pendingImport
+}
+
 @Composable
-private fun SettingsDialogs(
+internal fun rememberSettingsDialogState(): SettingsDialogState {
+    val theme = rememberSaveable { mutableStateOf(false) }
+    val currency = rememberSaveable { mutableStateOf(false) }
+    val import = rememberSaveable { mutableStateOf<String?>(null) }
+    return remember(theme, currency, import) { SettingsDialogState(theme, currency, import) }
+}
+
+@Composable
+internal fun SettingsDialogs(
     showTheme: Boolean,
     onDismissTheme: () -> Unit,
     themeMode: ThemeMode,
