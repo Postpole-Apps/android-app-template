@@ -103,6 +103,61 @@ fun SettingsScreen(
         privacyViewModel.events.collect { snackbarHostState.showSnackbar(privacyUnavailable) }
     }
 
+    SettingsContent(
+        isPro = isPro,
+        themeMode = themeMode,
+        dynamicColor = dynamicColor,
+        currency = currency,
+        privacyOptionsRequired = privacyOptionsRequired,
+        snackbarHostState = snackbarHostState,
+        onBack = onBack,
+        onOpenPro = onOpenPro,
+        onThemeClick = { showTheme = true },
+        onDynamicColorChange = viewModel::setDynamicColor,
+        onCurrencyClick = { showCurrency = true },
+        onExportJson = { context.launchSafelyOrToast { exportJson.launch(backupFileName("json")) } },
+        onImportJson = { context.launchSafelyOrToast { pickImport.launch(arrayOf("application/json", "text/plain", "*/*")) } },
+        onExportCsv = { context.launchSafelyOrToast { exportCsv.launch(backupFileName("csv")) } },
+        onRestore = viewModel::restore,
+        onPrivacyOptions = { context.findActivity()?.let(privacyViewModel::open) },
+    )
+
+    SettingsDialogs(
+        showTheme = showTheme,
+        onDismissTheme = { showTheme = false },
+        themeMode = themeMode,
+        onThemeSelected = viewModel::setThemeMode,
+        showCurrency = showCurrency,
+        onDismissCurrency = { showCurrency = false },
+        currency = currency,
+        onCurrencySelected = viewModel::setDefaultCurrency,
+        pendingImport = pendingImport,
+        onDismissImport = { pendingImport = null },
+        onConfirmImport = { viewModel.importJson(resolver, Uri.parse(it)) },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SettingsContent(
+    isPro: Boolean,
+    themeMode: ThemeMode,
+    dynamicColor: Boolean,
+    currency: String?,
+    privacyOptionsRequired: Boolean,
+    onBack: () -> Unit,
+    onOpenPro: () -> Unit,
+    onThemeClick: () -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
+    onCurrencyClick: () -> Unit,
+    onExportJson: () -> Unit,
+    onImportJson: () -> Unit,
+    onExportCsv: () -> Unit,
+    onRestore: () -> Unit,
+    onPrivacyOptions: () -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+) {
+    val context = LocalContext.current
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -117,7 +172,7 @@ fun SettingsScreen(
             ListItem(
                 headlineContent = { Text(stringResource(R.string.settings_theme)) },
                 supportingContent = { Text(stringResource(themeMode.label())) },
-                modifier = Modifier.clickable { showTheme = true },
+                modifier = Modifier.clickable(onClick = onThemeClick),
             )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.settings_dynamic_color)) },
@@ -129,7 +184,7 @@ fun SettingsScreen(
                 trailingContent = {
                     Switch(
                         checked = dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
-                        onCheckedChange = viewModel::setDynamicColor,
+                        onCheckedChange = onDynamicColorChange,
                         enabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
                     )
                 },
@@ -137,7 +192,7 @@ fun SettingsScreen(
             ListItem(
                 headlineContent = { Text(stringResource(R.string.settings_currency)) },
                 supportingContent = { Text(currency?.let(::currencyLabel) ?: "") },
-                modifier = Modifier.clickable { showCurrency = true },
+                modifier = Modifier.clickable(onClick = onCurrencyClick),
             )
             HorizontalDivider()
 
@@ -145,16 +200,16 @@ fun SettingsScreen(
             ListItem(
                 headlineContent = { Text(stringResource(R.string.backup_export_json)) },
                 supportingContent = { Text(stringResource(R.string.backup_export_json_hint)) },
-                modifier = Modifier.clickable { context.launchSafelyOrToast { exportJson.launch(backupFileName("json")) } },
+                modifier = Modifier.clickable(onClick = onExportJson),
             )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.backup_import_json)) },
                 supportingContent = { Text(stringResource(R.string.backup_import_json_hint)) },
-                modifier = Modifier.clickable { context.launchSafelyOrToast { pickImport.launch(arrayOf("application/json", "text/plain", "*/*")) } },
+                modifier = Modifier.clickable(onClick = onImportJson),
             )
             ListItem(
                 headlineContent = { Text(stringResource(R.string.backup_export_csv)) },
-                modifier = Modifier.clickable { context.launchSafelyOrToast { exportCsv.launch(backupFileName("csv")) } },
+                modifier = Modifier.clickable(onClick = onExportCsv),
             )
             HorizontalDivider()
 
@@ -169,7 +224,7 @@ fun SettingsScreen(
             }
             ListItem(
                 headlineContent = { Text(stringResource(R.string.pro_restore)) },
-                modifier = Modifier.clickable(onClick = viewModel::restore),
+                modifier = Modifier.clickable(onClick = onRestore),
             )
             HorizontalDivider()
 
@@ -179,7 +234,7 @@ fun SettingsScreen(
                 ListItem(
                     headlineContent = { Text(stringResource(com.postpole.core.R.string.core_privacy_options)) },
                     supportingContent = { Text(stringResource(com.postpole.core.R.string.core_privacy_options_summary)) },
-                    modifier = Modifier.clickable { context.findActivity()?.let(privacyViewModel::open) },
+                    modifier = Modifier.clickable(onClick = onPrivacyOptions),
                 )
             }
             ListItem(
@@ -211,17 +266,32 @@ fun SettingsScreen(
             )
         }
     }
+}
 
+@Composable
+private fun SettingsDialogs(
+    showTheme: Boolean,
+    onDismissTheme: () -> Unit,
+    themeMode: ThemeMode,
+    onThemeSelected: (ThemeMode) -> Unit,
+    showCurrency: Boolean,
+    onDismissCurrency: () -> Unit,
+    currency: String?,
+    onCurrencySelected: (String) -> Unit,
+    pendingImport: String?,
+    onDismissImport: () -> Unit,
+    onConfirmImport: (String) -> Unit,
+) {
     if (showTheme) {
         ChoiceDialog(
             title = R.string.settings_theme,
-            onDismiss = { showTheme = false },
+            onDismiss = onDismissTheme,
         ) {
             ThemeMode.entries.forEach { mode ->
                 Row(
                     Modifier.fillMaxWidthClickable {
-                        viewModel.setThemeMode(mode)
-                        showTheme = false
+                        onThemeSelected(mode)
+                        onDismissTheme()
                     },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -235,15 +305,15 @@ fun SettingsScreen(
     if (showCurrency) {
         val codes = remember { Currency.getAvailableCurrencies().map { it.currencyCode }.sorted() }
         AlertDialog(
-            onDismissRequest = { showCurrency = false },
+            onDismissRequest = onDismissCurrency,
             title = { Text(stringResource(R.string.settings_currency)) },
             text = {
                 LazyColumn {
                     items(codes, key = { it }) { code ->
                         Row(
                             Modifier.fillMaxWidthClickable {
-                                viewModel.setDefaultCurrency(code)
-                                showCurrency = false
+                                onCurrencySelected(code)
+                                onDismissCurrency()
                             },
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -254,26 +324,26 @@ fun SettingsScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showCurrency = false }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = onDismissCurrency) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
 
     pendingImport?.let { uriString ->
         AlertDialog(
-            onDismissRequest = { pendingImport = null },
+            onDismissRequest = onDismissImport,
             title = { Text(stringResource(R.string.backup_import_confirm_title)) },
             text = { Text(stringResource(R.string.backup_import_confirm_message)) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        viewModel.importJson(resolver, Uri.parse(uriString))
-                        pendingImport = null
+                        onConfirmImport(uriString)
+                        onDismissImport()
                     },
                 ) { Text(stringResource(R.string.backup_import_confirm_action)) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingImport = null }) { Text(stringResource(R.string.cancel)) }
+                TextButton(onClick = onDismissImport) { Text(stringResource(R.string.cancel)) }
             },
         )
     }
