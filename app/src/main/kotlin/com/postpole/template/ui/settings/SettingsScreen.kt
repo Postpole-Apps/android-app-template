@@ -88,6 +88,15 @@ fun SettingsScreen(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { snackbarHostState.showSnackbar(messages(it)) }
     }
+    val hasError by viewModel.hasError.collectAsStateWithLifecycle()
+    val errorMessage = stringResource(R.string.error_generic)
+    LaunchedEffect(hasError) {
+        if (hasError) {
+            // Consume first so the message cannot reappear after rotation.
+            viewModel.onErrorShown()
+            snackbarHostState.showSnackbar(errorMessage)
+        }
+    }
     LaunchedEffect(privacyViewModel, snackbarHostState) {
         privacyViewModel.events.collect { snackbarHostState.showSnackbar(privacyUnavailable) }
     }
