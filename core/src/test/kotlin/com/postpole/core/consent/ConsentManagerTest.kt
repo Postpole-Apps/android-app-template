@@ -208,6 +208,54 @@ class ConsentManagerTest {
         assertEquals("second attempt is still in flight", 2, info.updateCalls)
     }
 
+    @Test fun adsGate_defaultsToFalse_beforeAnyConsentResult() {
+        assertFalse(manager().adsGate.canRequestAds.value)
+    }
+
+    @Test fun adsGate_notRequiredYet_staysFalse() {
+        forms.grantsConsent = false
+        val m = manager()
+        m.gatherConsent(activity, params)
+        assertFalse(m.adsGate.canRequestAds.value)
+    }
+
+    @Test fun adsGate_granted_becomesTrue() {
+        val m = manager()
+        m.gatherConsent(activity, params)
+        assertTrue(m.adsGate.canRequestAds.value)
+    }
+
+    @Test fun adsGate_denied_staysFalse() {
+        forms.grantsConsent = false
+        info.canRequest = false
+        val m = manager()
+        m.gatherConsent(activity, params)
+        m.refresh()
+        assertFalse(m.adsGate.canRequestAds.value)
+    }
+
+    @Test fun adsGate_error_staysFalse() {
+        info.updateFailure = FormError(3, "no network")
+        val m = manager()
+        m.gatherConsent(activity, params)
+        assertFalse(m.adsGate.canRequestAds.value)
+    }
+
+    @Test fun adsGate_callbackNeverFires_staysFalse() {
+        info.respondToUpdate = false
+        val m = manager()
+        m.gatherConsent(activity, params)
+        assertFalse(m.adsGate.canRequestAds.value)
+    }
+
+    @Test fun adsGate_followsConsentWithdrawn() {
+        val m = manager()
+        m.gatherConsent(activity, params)
+        info.canRequest = false
+        m.refresh()
+        assertFalse(m.adsGate.canRequestAds.value)
+    }
+
     @Test fun privacyOptionsRequired_followsConsentInformation() {
         val m = manager()
         assertFalse(m.privacyOptionsRequired.value)

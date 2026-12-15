@@ -57,6 +57,9 @@ class ConsentManager(
     private val clock: () -> Long = System::currentTimeMillis,
     private val maxContentRating: () -> String = { "PG" },
 ) {
+    /** Guard for all ad calls; true only once consent allows ad requests. */
+    val adsGate = AdsGate()
+
     private val adsInitialized = AtomicBoolean(false)
     private val lock = Any()
     private var gatherStartedAt: Long? = null
@@ -130,7 +133,9 @@ class ConsentManager(
     private fun sync() {
         _privacyOptionsRequired.value =
             info.privacyOptionsRequirementStatus == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
-        if (info.canRequestAds() && adsInitialized.compareAndSet(false, true)) {
+        val canRequest = info.canRequestAds()
+        adsGate.report(canRequest)
+        if (canRequest && adsInitialized.compareAndSet(false, true)) {
             ads.initialize(maxContentRating())
         }
     }

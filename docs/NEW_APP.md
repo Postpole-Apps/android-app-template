@@ -49,3 +49,12 @@ The shared `:core` module (package `com.postpole.core`, not renamed by `scripts/
 7. **Consent.** Apps with ads implement `AdsInitializer` around the Mobile Ads SDK (called at most once, only after `canRequestAds()`) and pass it to `ConsentManager` in `AppModule`. Apps without ads keep the no-op. Never request an ad before consent allows it. To test: `./gradlew installDebug -PumpDebugEea=true` makes UMP act as if the device is in the EEA, so the form and Settings > Privacy options appear.
 8. **Review.** List the app's value moments in an enum implementing `ReviewTriggerDef` and call `reviewPolicy.requestIfEligible(trigger)` at each one. The policy enforces once per moment, once per 90 days, never in session 1 and never in a session with a paywall view, an automatic prompt or an interstitial.
 9. **Existing apps** (Wheelfile, Spoonfile) don't migrate with the template; a per-app issue switches them over.
+
+## Adding ads safely
+
+The template ships no ads SDK. If your app adds one, gate every ad and ads-SDK call on `ConsentManager.adsGate.canRequestAds` (an `AdsGate` StateFlow in `:core`). It is false by default and stays false if consent reports an error or never answers.
+
+- Initialize the ads SDK only when `canRequestAds` is true (the `AdsInitializer` passed to `ConsentManager` already runs once, after that). Never initialize it in `Application.onCreate` or earlier.
+- Load or show no ad, and make no ad-related tracking call, while it is false.
+- Keep the Settings "Privacy options" row reachable so users can change their choice later.
+- Leave the AD_ID permission and Ad ID collection ON; never add `tools:node="remove"` for them.
