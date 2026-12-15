@@ -14,6 +14,7 @@ import com.postpole.template.data.ItemDao
 import com.postpole.template.prompt.HomeRestPoint
 import com.postpole.template.prompt.ITEMS_THRESHOLD
 import com.postpole.template.prompt.ProPrice
+import com.postpole.template.prompt.ProTriggers
 import com.postpole.template.prompt.TemplateProTrigger
 import com.postpole.template.review.TemplateReviewTrigger
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,6 +39,7 @@ class HomeViewModel @Inject constructor(
     private val policy: ProPromptPolicy,
     private val coordinator: ProPromptCoordinator,
     private val configSource: ProPromptConfigSource,
+    private val proTriggers: ProTriggers,
     proPrice: ProPrice,
 ) : ViewModel() {
 
@@ -74,7 +76,7 @@ class HomeViewModel @Inject constructor(
             policy.onSaved(earnsQuietSession = false)
             val threshold = configSource.read(policy.app).thresholds.getValue(ITEMS_THRESHOLD.rcKey)
             val qualified = dao.getAll().size >= threshold
-            if (qualified) policy.qualify(TemplateProTrigger.ITEMS_MILESTONE)
+            if (qualified) proTriggers.qualify(TemplateProTrigger.ITEMS_MILESTONE)
             // A save that just earned a Pro prompt doesn't also ask for a review in the same session.
             if (!qualified && review.requestIfEligible(TemplateReviewTrigger.ITEMS_SAVED)) {
                 _reviewRequests.trySend(Unit)

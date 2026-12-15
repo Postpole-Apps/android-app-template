@@ -15,6 +15,7 @@ import com.postpole.template.data.Item
 import com.postpole.template.data.ItemDao
 import com.postpole.template.prompt.ITEMS_THRESHOLD
 import com.postpole.template.prompt.ProPrice
+import com.postpole.template.prompt.ProTriggers
 import com.postpole.template.prompt.TemplateProPromptConfig
 import com.postpole.template.prompt.TemplateProTrigger
 import kotlinx.coroutines.Dispatchers
@@ -96,7 +97,8 @@ class HomeViewModelTest {
             app = TemplateProPromptConfig,
         )
         val coordinator = ProPromptCoordinator(policy, StaticProPromptConfig, analytics, access)
-        val vm = HomeViewModel(dao, review, policy, coordinator, StaticProPromptConfig, ProPrice(MutableStateFlow(null)))
+        val proTriggers = ProTriggers(policy::qualify, access, analytics)
+        val vm = HomeViewModel(dao, review, policy, coordinator, StaticProPromptConfig, proTriggers, ProPrice(MutableStateFlow(null)))
 
         suspend fun start() = apply { policy.startSession() }
 
@@ -278,6 +280,15 @@ class HomeViewModelTest {
         r.addItems(ITEMS_THRESHOLD.default)
         r.vm.onHomeRestPoint()
         assertNull(r.vm.activePrompt.value)
+    }
+
+    @Test
+    fun itemsMilestone_qualifiesExactlyAtThreshold() = runTest {
+        val r = Rig(session = 2).start()
+        r.addItems(ITEMS_THRESHOLD.default - 1)
+        assertTrue(r.policy.current.pending.isEmpty())
+        r.addItems(1)
+        assertEquals(listOf(TemplateProTrigger.ITEMS_MILESTONE.id), r.policy.current.pending.keys.toList())
     }
 
     @Test
