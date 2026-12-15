@@ -25,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +55,32 @@ fun ProScreen(onBack: () -> Unit, viewModel: ProViewModel = hiltViewModel()) {
         }
     }
 
+    ProContent(
+        isPro = isPro,
+        price = price,
+        pending = pending,
+        unavailable = unavailable,
+        canPurchase = activity != null,
+        snackbarHostState = snackbarHostState,
+        onBack = onBack,
+        onBuy = { activity?.let(viewModel::buy) },
+        onRestore = viewModel::restore,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ProContent(
+    isPro: Boolean,
+    price: String?,
+    pending: Boolean,
+    unavailable: Boolean,
+    canPurchase: Boolean,
+    onBack: () -> Unit,
+    onBuy: () -> Unit,
+    onRestore: () -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+) {
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
@@ -66,7 +94,11 @@ fun ProScreen(onBack: () -> Unit, viewModel: ProViewModel = hiltViewModel()) {
             Modifier.fillMaxSize().padding(padding).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(stringResource(R.string.pro_features_title), style = MaterialTheme.typography.titleLarge)
+            Text(
+                stringResource(R.string.pro_features_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.semantics { heading() },
+            )
             // Placeholder feature list: replace per app.
             listOf(R.string.pro_feature_1, R.string.pro_feature_2, R.string.pro_feature_3).forEach {
                 Text("• " + stringResource(it))
@@ -76,14 +108,14 @@ fun ProScreen(onBack: () -> Unit, viewModel: ProViewModel = hiltViewModel()) {
                 pending -> Text(stringResource(R.string.pro_pending))
                 unavailable && price == null -> Text(stringResource(R.string.pro_unavailable))
                 else -> Button(
-                    onClick = { activity?.let(viewModel::buy) },
-                    enabled = price != null && activity != null,
+                    onClick = onBuy,
+                    enabled = price != null && canPurchase,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(price?.let { stringResource(R.string.pro_buy, it) } ?: stringResource(R.string.pro_loading))
                 }
             }
-            OutlinedButton(onClick = viewModel::restore, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onRestore, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.pro_restore))
             }
         }
