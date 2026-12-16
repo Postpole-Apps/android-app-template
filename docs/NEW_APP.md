@@ -58,3 +58,14 @@ The template ships no ads SDK. If your app adds one:
 - Initialize the ads SDK and load ads only when it is true (the `AdsInitializer` hook does this for you). Never call the SDK, or any ad or tracking call, before then.
 - Keep the Settings "Privacy options" row reachable so users can change their choice; the gate follows consent if it is withdrawn.
 - Do not remove the AD_ID permission or Ad ID collection.
+
+## Changing the schema
+
+Room migrations keep users' data across an app update. A version bump without one crashes on update, and `fallbackToDestructiveMigration` silently deletes the data. Never use it.
+
+1. Bump `AppDatabase.VERSION` (the `@Database` version uses it).
+2. Add a `Migration(N, N + 1)` to `AppDatabase.MIGRATIONS`, one per step, with SQL that preserves existing rows.
+3. Build once and commit the new `app/schemas/<package>.AppDatabase/<version>.json`. Never edit or delete existing schema files.
+4. Extend `MigrationTest` with a test that creates the old version, inserts rows, migrates and checks the data survived.
+
+`SchemaGuardTest` fails if the current version has no exported schema JSON, or if a version above 1 has no registered migration from the previous version.
