@@ -26,6 +26,7 @@ import com.postpole.template.ui.AppNavHost
 import com.postpole.template.ui.MainViewModel
 import com.postpole.template.ui.theme.TemplateTheme
 import com.postpole.template.update.InAppUpdate
+import com.postpole.template.update.PlayUpdateGateway
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -43,7 +44,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        update = InAppUpdate(this, onError = analytics::recordNonFatal)
+        update = InAppUpdate(PlayUpdateGateway.create(this), lifecycleScope, onError = analytics::recordNonFatal)
         if (savedInstanceState == null) {
             update.check()
             // Debug builds only seed demo data (no-op in release); see docs/NEW_APP.md "Screenshots".
