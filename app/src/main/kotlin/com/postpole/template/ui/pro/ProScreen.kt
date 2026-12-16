@@ -44,16 +44,10 @@ fun ProScreen(onBack: () -> Unit, viewModel: ProViewModel = hiltViewModel()) {
     val unavailable by viewModel.productUnavailable.collectAsStateWithLifecycle()
     val activity = LocalContext.current.findActivity()
     val snackbarHostState = remember { SnackbarHostState() }
-    val purchaseError = stringResource(R.string.pro_error_purchase)
-    val launchError = stringResource(R.string.pro_error_launch)
+    val context = LocalContext.current
     LaunchedEffect(viewModel) {
         viewModel.messages.collect {
-            snackbarHostState.showSnackbar(
-                when (it) {
-                    BillingMessage.PURCHASE_ERROR -> purchaseError
-                    BillingMessage.LAUNCH_FAILED -> launchError
-                },
-            )
+            snackbarHostState.showSnackbar(context.getString(it.stringRes()))
         }
     }
 
@@ -122,6 +116,11 @@ internal fun ProContent(
             }
         }
     }
+}
+
+internal fun BillingMessage.stringRes(): Int = when (this) {
+    BillingMessage.PURCHASE_ERROR -> R.string.pro_error_purchase
+    BillingMessage.LAUNCH_FAILED -> R.string.pro_error_launch
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
