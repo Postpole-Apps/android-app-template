@@ -7,7 +7,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.postpole.template.analytics.Analytics
-import com.postpole.template.analytics.createAnalytics
 import com.google.android.ump.UserMessagingPlatform
 import com.postpole.core.analytics.CoreAnalytics
 import com.postpole.core.consent.AdsInitializer
@@ -28,7 +27,6 @@ import com.postpole.template.review.PaywallTracker
 import com.postpole.template.review.TemplateSessionInfo
 import com.postpole.template.billing.BillingGateway
 import com.postpole.template.billing.BillingRepository
-import com.postpole.template.billing.PlayBillingGateway
 import com.postpole.template.data.AppDatabase
 import com.postpole.template.data.ItemDao
 import dagger.Module
@@ -57,11 +55,6 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideBillingGateway(@ApplicationContext context: Context): BillingGateway =
-        PlayBillingGateway(context)
-
-    @Provides
-    @Singleton
     fun provideBillingRepository(
         gateway: BillingGateway,
         dataStore: DataStore<Preferences>,
@@ -72,10 +65,6 @@ object AppModule {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
         analytics = analytics,
     )
-
-    @Provides
-    @Singleton
-    fun provideAnalytics(@ApplicationContext context: Context): Analytics = createAnalytics(context)
 
     @Provides
     @Singleton
