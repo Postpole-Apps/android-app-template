@@ -74,3 +74,7 @@ Room migrations keep users' data across an app update. A version bump without on
 4. Extend `MigrationTest` with a test that creates the old version, inserts rows, migrates and checks the data survived.
 
 `SchemaGuardTest` fails if the current version has no exported schema JSON, or if a version above 1 has no registered migration from the previous version.
+
+## Adding analytics events
+
+Add new names to `AnalyticsEvents` / `AnalyticsParams` as `const val` strings. GA4 silently drops or truncates names that break its rules, so `AnalyticsNamesTest` fails (naming the constant) if a name is longer than 40 characters, doesn't match `^[A-Za-z][A-Za-z0-9_]*$`, starts with `firebase_`, `google_` or `ga_`, is duplicated within its object, or is a GA4 reserved event name such as `app_remove`, `session_start` or `user_engagement`. The standard events the template uses on purpose (`app_open`, `first_open`, `screen_view`, `purchase`) are on an explicit allow-list in the test.
