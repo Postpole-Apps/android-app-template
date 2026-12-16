@@ -51,6 +51,10 @@ The shared `:core` module (package `com.postpole.core`, not renamed by `scripts/
 8. **Review.** List the app's value moments in an enum implementing `ReviewTriggerDef` and call `reviewPolicy.requestIfEligible(trigger)` at each one. The policy enforces once per moment, once per 90 days, never in session 1 and never in a session with a paywall view, an automatic prompt or an interstitial.
 9. **Existing apps** (Wheelfile, Spoonfile) don't migrate with the template; a per-app issue switches them over.
 
+## No hard-coded UI strings
+
+Lint's `HardcodedText` only checks XML, so `HardcodedStringGuardTest` scans `app/src/main/kotlin` and `core/src/main/kotlin` for string literals passed directly to `Text(`, `contentDescription =`, `label =`, `placeholder =`, `title =` and `Toast.makeText(`. Each hit fails the test with `file:line`; move the text to `strings.xml` and use `stringResource`, `pluralStringResource` or `getString`. For the rare literal that is not user-visible, add `// non-ui-string` on the same line.
+
 ## Adding ads safely
 
 The template ships no ads SDK. If your app adds one:
