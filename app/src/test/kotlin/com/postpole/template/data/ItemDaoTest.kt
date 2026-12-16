@@ -44,6 +44,17 @@ class ItemDaoTest {
     }
 
     @Test
+    fun updateTitle_changesOnlyTitleOfThatRow() = runBlocking {
+        val a = Item(id = 1, title = "a", createdAt = 10)
+        val b = Item(id = 2, title = "b", createdAt = 20)
+        dao.insertAll(listOf(a, b))
+        dao.updateTitle(1, "fixed")
+        assertEquals(listOf(b, a.copy(title = "fixed")), dao.observeAll().first())
+        dao.updateTitle(99, "missing")
+        assertEquals(listOf(b, a.copy(title = "fixed")), dao.observeAll().first())
+    }
+
+    @Test
     fun insertIfAbsent_keepsOrderingAndIgnoresExistingId() = runBlocking {
         val a = Item(id = 1, title = "a", createdAt = 10)
         val b = Item(id = 2, title = "b", createdAt = 20)
