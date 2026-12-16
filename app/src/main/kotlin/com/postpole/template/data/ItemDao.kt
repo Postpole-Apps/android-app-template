@@ -30,4 +30,8 @@ interface ItemDao {
 
     @Delete
     suspend fun delete(item: Item)
+
+    /** Changes only the title of the row with [id]; `createdAt` and the id are untouched. */
+    @Query("UPDATE items SET title = :title WHERE id = :id")
+    suspend fun updateTitle(id: Long, title: String)
 }
