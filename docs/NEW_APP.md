@@ -24,6 +24,7 @@ Tick every item before sending the app to Play review.
   - The Ad ID is collected (for Google Ads).
   - Data entered by the user stays on the device.
 - [ ] The privacy policy at `privacy_policy_url` says the same as the data safety form.
+- [ ] **Replace the three icon layers** in `app/src/main/res/drawable/`: `ic_launcher_background.xml`, `ic_launcher_foreground.xml` and `ic_launcher_monochrome.xml` (the themed-icon layer, a single colour). Keep the foreground inside the 66dp safe zone (the centre 66x66 of the 108x108 canvas) so launcher masks don't clip it.
 
 ## Screenshots
 
