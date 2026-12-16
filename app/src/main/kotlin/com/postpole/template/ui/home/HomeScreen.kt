@@ -3,6 +3,7 @@ package com.postpole.template.ui.home
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
@@ -104,6 +105,7 @@ fun HomeScreen(
         items = items,
         snackbarHostState = snackbarHostState,
         onDeleteItem = viewModel::deleteItem,
+        onRenameItem = viewModel::renameItem,
         onOpenSettings = onOpenSettings,
         onOpenPro = { onOpenPro(null) },
         onAddItem = viewModel::addItem,
@@ -130,9 +132,12 @@ internal fun HomeContent(
     onAddItem: (String) -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onDeleteItem: (Item) -> Unit = {},
+    onRenameItem: (Item, String) -> Unit = { _, _ -> },
     promptCard: (@Composable () -> Unit)? = null,
 ) {
     var showDialog by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val editLabel = stringResource(R.string.edit_item_action)
     Scaffold(
         topBar = {
             TopAppBar(
@@ -166,6 +171,7 @@ internal fun HomeContent(
                 if (promptCard != null) item(key = "pro_prompt_card") { promptCard() }
                 items(items, key = { it.id }) { item ->
                     ListItem(
+                        modifier = Modifier.clickable(onClickLabel = editLabel) { editingId = item.id },
                         headlineContent = { Text(item.title) },
                         trailingContent = {
                             IconButton(
@@ -193,6 +199,19 @@ internal fun HomeContent(
             },
         )
     }
+
+    // Only the id is saved across rotation; the item is looked up again so a deleted row closes the dialog.
+    val editing = editingId?.let { id -> items.firstOrNull { it.id == id } }
+    if (editing != null) {
+        EditItemDialog(
+            initialTitle = editing.title,
+            onDismiss = { editingId = null },
+            onConfirm = {
+                onRenameItem(editing, it)
+                editingId = null
+            },
+        )
+    }
 }
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -206,10 +225,39 @@ private const val TITLE_COUNTER_THRESHOLD = BackupRepository.MAX_TITLE_CHARS - 5
 
 @Composable
 internal fun AddItemDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    var title by rememberSaveable { mutableStateOf("") }
+    ItemTitleDialog(
+        dialogTitle = stringResource(R.string.add_item),
+        confirmLabel = stringResource(R.string.add),
+        initialTitle = "",
+        onDismiss = onDismiss,
+        onConfirm = onConfirm,
+    )
+}
+
+/** The same title dialog as Add, prefilled with the item's current title. */
+@Composable
+internal fun EditItemDialog(initialTitle: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    ItemTitleDialog(
+        dialogTitle = stringResource(R.string.edit_item),
+        confirmLabel = stringResource(R.string.save),
+        initialTitle = initialTitle,
+        onDismiss = onDismiss,
+        onConfirm = onConfirm,
+    )
+}
+
+@Composable
+private fun ItemTitleDialog(
+    dialogTitle: String,
+    confirmLabel: String,
+    initialTitle: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var title by rememberSaveable { mutableStateOf(initialTitle) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.add_item)) },
+        title = { Text(dialogTitle) },
         text = {
             OutlinedTextField(
                 value = title,
@@ -225,7 +273,7 @@ internal fun AddItemDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(title) }, enabled = title.isNotBlank()) {
-                Text(stringResource(R.string.add))
+                Text(confirmLabel)
             }
         },
         dismissButton = {

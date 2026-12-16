@@ -117,6 +117,16 @@ class HomeViewModel @Inject constructor(
     }
 
     /**
+     * Renames [item]. Trimmed and truncated to [BackupRepository.MAX_TITLE_CHARS] like [addItem]; a blank or
+     * unchanged result does nothing. Only the title changes. Not a positive action for the review policy.
+     */
+    fun renameItem(item: Item, title: String) {
+        val trimmed = title.trim().take(BackupRepository.MAX_TITLE_CHARS).trimEnd()
+        if (trimmed.isEmpty() || trimmed == item.title) return
+        launchSafely { dao.updateTitle(item.id, trimmed) }
+    }
+
+    /**
      * Call when Home is entered or re-entered (ON_RESUME). Shows the card only when a save completed earlier
      * in this session; at launch and on plain navigation it does nothing.
      */
