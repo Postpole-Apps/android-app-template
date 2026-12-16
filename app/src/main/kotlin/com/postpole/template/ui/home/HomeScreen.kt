@@ -217,7 +217,7 @@ internal fun AddItemDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
                 label = { Text(stringResource(R.string.add_item_title_label)) },
                 singleLine = true,
                 supportingText = if (title.length >= TITLE_COUNTER_THRESHOLD) {
-                    { Text("${title.length}/${BackupRepository.MAX_TITLE_CHARS}") }
+                    { Text(stringResource(R.string.add_item_title_counter, title.length, BackupRepository.MAX_TITLE_CHARS)) }
                 } else {
                     null
                 },
