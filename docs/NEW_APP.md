@@ -24,6 +24,7 @@ Tick every item before sending the app to Play review.
   - The Ad ID is collected (for Google Ads).
   - Data entered by the user stays on the device.
 - [ ] The privacy policy at `privacy_policy_url` says the same as the data safety form.
+- [ ] **Adding a locale?** Add a `<locale android:name="xx" />` entry to `app/src/main/res/xml/locales_config.xml` (it lists only `en` by default; Android 13+ shows only these languages in the per-app language setting), translate every string in `strings.xml` and every `core_*` string in a matching `values-xx/` folder, and mark the translation NEEDS NATIVE REVIEW until a native speaker has checked it. `LocaleConfigTest` fails if a listed locale has no `values-xx/strings.xml`.
 - [ ] **Replace the three icon layers** in `app/src/main/res/drawable/`: `ic_launcher_background.xml`, `ic_launcher_foreground.xml` and `ic_launcher_monochrome.xml` (the themed-icon layer, a single colour). Keep the foreground inside the 66dp safe zone (the centre 66x66 of the 108x108 canvas) so launcher masks don't clip it.
 
 ## Screenshots
