@@ -8,6 +8,9 @@
     <string name="add_item">Add item</string>
     <string name="add_item_title_label">Title</string>
     <string name="add_item_title_counter">%1$d/%2$d</string>
+    <string name="edit_item">Edit item</string>
+    <string name="edit_item_action">Edit</string>
+    <string name="save">Save</string>
     <string name="item_delete_cd">Delete %s</string>
     <string name="item_deleted">Deleted \"%s\"</string>
     <string name="undo">Undo</string>

@@ -71,6 +71,10 @@ class HomeViewModelTest {
             failure?.let { throw it }
             state.value = state.value.filterNot { it.id == item.id }
         }
+        override suspend fun updateTitle(id: Long, title: String) {
+            failure?.let { throw it }
+            state.value = state.value.map { if (it.id == id) it.copy(title = title) else it }
+        }
     }
 
     private class FakeReview(var prompt: Boolean = false) : ReviewPrompter {
@@ -206,6 +210,62 @@ class HomeViewModelTest {
         r.vm.undoDelete(item)
         assertEquals(0, r.review.requests.size)
         assertEquals(false, r.coordinator.consumeSaveCompleted())
+    }
+
+    // ---- Rename ----
+
+    private fun Rig.seed(title: String = "old"): Item =
+        Item(id = 4, title = title, createdAt = 77).also { dao.state.value = listOf(it) }
+
+    @Test
+    fun renameItem_updatesOnlyTitle() = runTest {
+        val r = Rig().start()
+        val item = r.seed()
+        r.vm.renameItem(item, "  new  ")
+        assertEquals(listOf(Item(id = 4, title = "new", createdAt = 77)), r.dao.state.value)
+    }
+
+    @Test
+    fun renameItem_blankOrUnchanged_doesNothing() = runTest {
+        val r = Rig().start()
+        val item = r.seed()
+        r.dao.failure = IllegalStateException("must not write")
+        r.vm.renameItem(item, "   ")
+        r.vm.renameItem(item, "")
+        r.vm.renameItem(item, " old ")
+        assertEquals(listOf(item), r.dao.state.value)
+        assertTrue(r.analytics.nonFatals.isEmpty())
+        assertEquals(false, r.vm.hasError.value)
+    }
+
+    @Test
+    fun renameItem_truncatesOverLongTitleToMax() = runTest {
+        val r = Rig().start()
+        val item = r.seed()
+        r.vm.renameItem(item, "a".repeat(600))
+        assertEquals("a".repeat(500), r.dao.state.value.single().title)
+    }
+
+    @Test
+    fun renameItem_doesNotRecordPositiveAction() = runTest {
+        val r = Rig(review = FakeReview(prompt = true)).start()
+        val item = r.seed()
+        r.vm.renameItem(item, "new")
+        assertEquals(0, r.review.requests.size)
+        assertEquals(false, r.coordinator.consumeSaveCompleted())
+        assertTrue(r.policy.current.pending.isEmpty())
+    }
+
+    @Test
+    fun renameItem_daoThrows_recordsNonFatalAndSetsMessage() = runTest {
+        val r = Rig().start()
+        val item = r.seed()
+        val boom = IllegalStateException("disk full")
+        r.dao.failure = boom
+        r.vm.renameItem(item, "new")
+        assertEquals(listOf<Throwable>(boom), r.analytics.nonFatals.toList())
+        assertTrue(r.vm.hasError.value)
+        assertEquals(listOf(item), r.dao.state.value)
     }
 
     // ---- Crash safety ----

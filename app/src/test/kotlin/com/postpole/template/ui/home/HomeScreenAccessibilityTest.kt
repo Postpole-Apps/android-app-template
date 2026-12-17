@@ -1,6 +1,12 @@
 package com.postpole.template.ui.home
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTextInput
@@ -81,6 +87,48 @@ class HomeScreenAccessibilityTest {
         val touch = node.touchBoundsInRoot
         assertTrue(touch.width / density >= 47.5f)
         assertTrue(touch.height / density >= 47.5f)
+    }
+
+    @Test
+    fun tappingRow_showsPrefilledDialog_andConfirmUpdatesList() {
+        composeRule.setContent {
+            var items by remember { mutableStateOf(listOf(Item(id = 1, title = "Milk", createdAt = 0L))) }
+            HomeContent(
+                items = items,
+                onOpenSettings = {},
+                onOpenPro = {},
+                onAddItem = {},
+                onRenameItem = { item, title -> items = items.map { if (it.id == item.id) it.copy(title = title) else it } },
+            )
+        }
+        composeRule.onNodeWithText("Milk").performClick()
+        composeRule.onNodeWithText(string(R.string.edit_item)).assertExists()
+        val field = composeRule.onNode(hasSetTextAction())
+        assertEquals("Milk", field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        field.performTextReplacement("Oat milk")
+        composeRule.onNodeWithText(string(R.string.save)).performClick()
+        composeRule.onNodeWithText("Oat milk").assertExists()
+        composeRule.onNodeWithText(string(R.string.edit_item)).assertDoesNotExist()
+    }
+
+    @Test
+    fun editDialog_cancelLeavesItemUntouched() {
+        var renamed = false
+        composeRule.setContent {
+            HomeContent(
+                items = listOf(Item(id = 1, title = "Milk", createdAt = 0L)),
+                onOpenSettings = {},
+                onOpenPro = {},
+                onAddItem = {},
+                onRenameItem = { _, _ -> renamed = true },
+            )
+        }
+        composeRule.onNodeWithText("Milk").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("Other")
+        composeRule.onNodeWithText(string(R.string.cancel)).performClick()
+        composeRule.onNodeWithText(string(R.string.edit_item)).assertDoesNotExist()
+        composeRule.onNodeWithText("Milk").assertExists()
+        assertEquals(false, renamed)
     }
 
     @Test
