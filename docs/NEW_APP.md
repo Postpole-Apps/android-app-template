@@ -39,7 +39,7 @@ It does nothing if the items table already has rows, so repeating it never dupli
 
 ## Pro prompts, consent and review
 
-The shared `:core` module (package `com.postpole.core`, not renamed by `scripts/new-app.sh`) holds the automatic Pro prompt policy, the sheet and card UI, UMP ads consent and the In-App Review rules. The app supplies triggers, thresholds, copy and product ids. The template wires one sample card trigger, `items_milestone`; see `app/.../prompt/TemplatePro.kt`, `di/AppModule.kt`, `HomeViewModel` and `HomeScreen`.
+The shared `:core` module (package `com.postpole.core`, not renamed by `scripts/new-app.sh`) holds the automatic Pro prompt policy, the sheet and card UI, UMP ads consent and the In-App Review rules. The app supplies triggers, thresholds, copy and product ids. The template wires one sample card trigger, `items_milestone`; see `TemplatePro.kt`, `AppModule.kt`, `HomeViewModel` and `HomeScreen`.
 
 1. **Triggers.** Create an enum implementing `ProPromptTriggerDef` (`id` is the GA4 `trigger` value, `defaultSurface` is `SHEET` or `CARD`) with only the triggers Monetisation specified for the app. Don't add others.
 2. **Thresholds.** Add the app's threshold keys to `ProPromptAppConfig.thresholds` (`ProPromptThreshold(rcKey, default, min, max)`; values are clamped in code) and to `res/xml/remote_config_defaults.xml` if the app has one. `RemoteProPromptConfig` only trusts values fetched from the server, so it never needs `setDefaultsAsync`.
