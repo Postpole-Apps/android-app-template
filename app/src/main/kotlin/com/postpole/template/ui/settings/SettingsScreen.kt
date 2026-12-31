@@ -49,8 +49,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.postpole.template.BuildConfig
 import com.postpole.template.R
 import com.postpole.template.data.ThemeMode
+import com.postpole.template.util.BackupFileNames
 import com.postpole.template.util.launchSafelyOrToast
 import com.postpole.template.util.startExternalActivity
+import java.time.Instant
 import java.util.Currency
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,6 +71,7 @@ fun SettingsScreen(
     val currency by viewModel.defaultCurrency.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val resolver = context.contentResolver
+    val appName = stringResource(R.string.app_name)
     val snackbarHostState = remember { SnackbarHostState() }
 
     val dialogs = rememberSettingsDialogState()
@@ -114,9 +117,9 @@ fun SettingsScreen(
         onThemeClick = { dialogs.showTheme = true },
         onDynamicColorChange = viewModel::setDynamicColor,
         onCurrencyClick = { dialogs.showCurrency = true },
-        onExportJson = { context.launchSafelyOrToast { exportJson.launch(backupFileName("json")) } },
+        onExportJson = { context.launchSafelyOrToast { exportJson.launch(BackupFileNames.json(appName, Instant.now())) } },
         onImportJson = { context.launchSafelyOrToast { pickImport.launch(arrayOf("application/json", "text/plain", "*/*")) } },
-        onExportCsv = { context.launchSafelyOrToast { exportCsv.launch(backupFileName("csv")) } },
+        onExportCsv = { context.launchSafelyOrToast { exportCsv.launch(BackupFileNames.csv(appName, Instant.now())) } },
         onRestore = viewModel::restore,
         onPrivacyOptions = { context.findActivity()?.let(privacyViewModel::open) },
     )
@@ -406,11 +409,6 @@ private fun ThemeMode.label(): Int = when (this) {
 
 private fun currencyLabel(code: String): String =
     runCatching { "$code — ${Currency.getInstance(code).displayName}" }.getOrDefault(code)
-
-private fun backupFileName(extension: String): String {
-    val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-    return "backup-$date.$extension"
-}
 
 private fun Context.openLink(intent: Intent) {
     startExternalActivity(intent)
